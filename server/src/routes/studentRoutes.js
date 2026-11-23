@@ -20,8 +20,8 @@ router.post(
   handleValidationErrors,
   studentController.createStudent,
 );
-router.get("/", authorize("admin", "teacher"), studentController.getAllStudents);
-router.get("/:id", authorize("admin", "teacher"), studentController.getStudentById);
+router.get("/", authorize("admin", "teacher", "viewer"), studentController.getAllStudents);
+router.get("/:id", authorize("admin", "teacher", "viewer"), studentController.getStudentById);
 router.put(
   "/:id",
   authorize("admin", "teacher"),
@@ -42,6 +42,6 @@ router.post(
   authorize("admin"),
   studentController.bulkPromoteStudents
 );
-router.delete("/:id", studentController.deleteStudent);
+router.delete("/:id", authorize("admin"), studentController.deleteStudent);
 
 module.exports = router;

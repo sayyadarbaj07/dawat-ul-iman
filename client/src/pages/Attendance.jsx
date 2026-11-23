@@ -115,11 +115,11 @@ export default function Attendance() {
           setAssignedClasses([]);
           setClassFilter("");
         }
-      } else if (user?.role === "admin") {
+      } else if (user?.role === "admin" || user?.role === "viewer") {
         setAssignedClasses(activeApiClasses);
         setClassFilter(activeApiClasses[0]?._id || ""); // default to first class ID
         
-        // Fetch full teacher list for Admin
+        // Fetch full teacher list for Admin and Viewer
         const teacherListRes = await teacherApi.list();
         const allTeachers = teacherListRes.data?.data || teacherListRes.data || [];
         setTeachers(allTeachers);
@@ -418,6 +418,7 @@ export default function Attendance() {
 
   const canMarkAttendance =
     user?.role === "admin" ||
+    user?.role === "viewer" ||
     activeTab === "teachers" ||
     (
       user?.role === "teacher" &&
@@ -468,7 +469,7 @@ export default function Attendance() {
         <TabsContent value="mark" className="mt-0 space-y-4">
           
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-gray-50 p-3 rounded-md border">
-            {user?.role === "admin" ? (
+            {user?.role === "admin" || user?.role === "viewer" ? (
               <Tabs value={activeTab} onValueChange={(v) => {
                 if (isDirty && v !== activeTab && !window.confirm(tr("attendance", "unsavedDiscard"))) return;
                 setActiveTab(v);
