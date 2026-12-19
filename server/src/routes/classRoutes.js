@@ -5,8 +5,8 @@ const { protect, authorize } = require("../middleware/authMiddleware");
 
 // Admin & Teacher can read classes
 // (Controller handles filtering logic for teachers)
-router.get("/", protect, authorize("admin", "teacher"), classController.getClasses);
-router.get("/:id", protect, authorize("admin", "teacher"), classController.getClassById);
+router.get("/", protect, authorize("admin", "teacher", "viewer"), classController.getClasses);
+router.get("/:id", protect, authorize("admin", "teacher", "viewer"), classController.getClassById);
 
 // Only Admin can create, update, or deactivate classes
 router.post("/", protect, authorize("admin"), classController.createClass);

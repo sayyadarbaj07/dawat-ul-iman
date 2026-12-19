@@ -166,7 +166,7 @@ export default function Attendance() {
 
   // Load Attendance when Date or Class changes
   useEffect(() => {
-    if (mainTab === "mark" && classFilter) {
+    if (mainTab === "mark" && (activeTab === "teachers" || classFilter)) {
       loadAttendance();
     }
   }, [date, classFilter, mainTab, activeTab]);
@@ -539,7 +539,7 @@ export default function Attendance() {
               <AlertTriangle className="h-10 w-10 mx-auto mb-2 text-amber-500" />
               You are not assigned as Class Teacher for any class.
             </Card>
-          ) : (!classFilter || classFilter === "all") ? (
+          ) : activeTab === "students" && (!classFilter || classFilter === "all") ? (
             <Card className="p-12 text-center text-muted-foreground">
               {tr("attendance", "selectClassPrompt")}
             </Card>
