@@ -91,6 +91,10 @@ function isPresentStatus(status) {
 export function useDashboardData(user) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const retry = () => setReloadKey((k) => k + 1);
 
   useEffect(() => {
     let cancelled = false;
@@ -99,41 +103,58 @@ export function useDashboardData(user) {
     async function load() {
       // PHASE 1: Critical Data (Stats, Attendance, Quick Actions)
       setLoading(true);
+      setError(null);
       const today = localISODate();
 
       try {
-        const [studentRes, teacherRes, reportRes, meRes] = await Promise.allSettled([
-          role === "accountant" ? Promise.reject(new Error("Unauthorized")) : studentApi.list({ limit: 5000 }),
-          role === "admin" ? teacherApi.list() : Promise.reject(new Error("Unauthorized")),
+        // Teacher count is already provided by reportApi.getSummary(), avoiding a full teachers fetch.
+        // Admin attendance runs in parallel in Phase 1 (only teachers must wait on getMe first).
+        const phase1Promises = [
+          role === "accountant"
+            ? Promise.reject(new Error("Unauthorized"))
+            : studentApi.list({
+                limit: 5000,
+                fields: "status,className,admissionDate,residential",
+                skipPopulate: true,
+              }),
           reportApi.getSummary(),
           role === "teacher" ? teacherApi.getMe() : Promise.resolve(null),
-        ]);
+          role === "admin"
+            ? attendanceApi.getByDate(today, "Student", null, null, { skipPopulate: true })
+            : Promise.reject(new Error("Skipped")),
+        ];
+
+        const [studentRes, reportRes, meRes, adminAttendanceRes] = await Promise.allSettled(phase1Promises);
 
         if (cancelled) return;
 
+        const criticalRequests = [studentRes, reportRes];
+        if (role === "admin") criticalRequests.push(adminAttendanceRes);
+        const allCriticalFailed = criticalRequests.every((r) => r.status === "rejected");
+
+        if (allCriticalFailed) {
+          const firstErr = criticalRequests.find((r) => r.reason)?.reason;
+          setData(null);
+          setError(firstErr?.message || "Unable to load dashboard data. Please try again.");
+          setLoading(false);
+          return;
+        }
+
         const students = unwrap(studentRes) || [];
-        const teachers = unwrap(teacherRes) || [];
         const reportSummary = unwrap(reportRes);
 
-        let attendanceRes = { status: "rejected" };
-        let shouldFetchAttendance = false;
+        let attendanceRes = adminAttendanceRes;
 
-        if (role === "admin") {
-          shouldFetchAttendance = true;
-        } else if (role === "teacher") {
+        if (role === "teacher") {
           const me = meRes?.status === "fulfilled" && meRes.value ? meRes.value.data : null;
           const hasClassIds = me && me.assignedClassIds && me.assignedClassIds.length > 0;
           if (hasClassIds) {
-            shouldFetchAttendance = true;
-          }
-        }
-
-        if (shouldFetchAttendance) {
-          try {
-            const res = await attendanceApi.getByDate(today, "Student");
-            attendanceRes = { status: "fulfilled", value: res };
-          } catch (e) {
-            attendanceRes = { status: "rejected", reason: e };
+            try {
+              const res = await attendanceApi.getByDate(today, "Student", null, null, { skipPopulate: true });
+              attendanceRes = { status: "fulfilled", value: res };
+            } catch (e) {
+              attendanceRes = { status: "rejected", reason: e };
+            }
           }
         }
 
@@ -142,7 +163,6 @@ export function useDashboardData(user) {
         const attendance = unwrap(attendanceRes) || [];
 
         const studentListOk = studentRes.status === "fulfilled";
-        const teacherListOk = teacherRes.status === "fulfilled";
         const attendanceOk = attendanceRes.status === "fulfilled";
 
         const activeStudents = students.filter((s) => s.status !== "inactive");
@@ -192,7 +212,7 @@ export function useDashboardData(user) {
         const dayScholars = Math.max(activeStudents.length - residential, 0);
 
         const studentCount = studentListOk ? activeStudents.length : reportSummary?.totalStudents ?? null;
-        const teacherCount = teacherListOk ? teachers.length : reportSummary?.totalTeachers ?? null;
+        const teacherCount = reportSummary?.totalTeachers ?? null;
 
         // Partially set critical data and finish main loading
         setData({
@@ -235,16 +255,16 @@ export function useDashboardData(user) {
         });
         setLoading(false);
 
-        // PHASE 2: Secondary Data (Finance, Exams, Events, Logs)
+        // PHASE 2: Secondary Data (Finance, Exams, Events, Logs, Meetings)
         const canAccessFinance = role === "admin" || role === "accountant";
 
         const [financeRes, financeSumRes, examRes, eventRes, logRes, meetingRes] = await Promise.allSettled([
           canAccessFinance ? financeApi.list() : Promise.reject(new Error("Unauthorized")),
           canAccessFinance ? financeApi.summary() : Promise.reject(new Error("Unauthorized")),
-          role === "accountant" ? Promise.reject(new Error("Unauthorized")) : examApi.listExams(),
-          role === "accountant" ? Promise.reject(new Error("Unauthorized")) : eventApi.list(),
-          role === "admin" ? activityLogApi.list() : Promise.resolve({ data: [] }),
-          role === "accountant" ? Promise.reject(new Error("Unauthorized")) : meetingApi.list(),
+          role === "accountant" ? Promise.reject(new Error("Unauthorized")) : examApi.listExams({ upcoming: true, limit: 5 }),
+          role === "accountant" ? Promise.reject(new Error("Unauthorized")) : eventApi.list({ upcoming: true, limit: 20 }),
+          role === "admin" ? activityLogApi.list({ limit: 6 }) : Promise.resolve({ data: [] }),
+          role === "accountant" ? Promise.reject(new Error("Unauthorized")) : meetingApi.list({ limit: 20 }),
         ]);
 
         if (cancelled) return;
@@ -331,13 +351,24 @@ export function useDashboardData(user) {
           meetingsOk,
         }));
       } catch (e) {
-        // Fallback catch
+        if (!cancelled) {
+          console.error("Failed to load dashboard data:", e);
+          setData((prev) => {
+            if (!prev) {
+              setError(e?.message || "Unable to load dashboard data. Please try again.");
+            }
+            return prev || null;
+          });
+          setLoading(false);
+        }
       }
     }
 
-    load().catch(() => {
+    load().catch((e) => {
       if (!cancelled) {
+        console.error("Dashboard load error:", e);
         setData(null);
+        setError(e?.message || "Unable to load dashboard data. Please try again.");
         setLoading(false);
       }
     });
@@ -345,7 +376,7 @@ export function useDashboardData(user) {
     return () => {
       cancelled = true;
     };
-  }, [user?.id, user?.role]);
+  }, [user?.id, user?.role, reloadKey]);
 
-  return { loading, data };
+  return { loading, data, error, retry };
 }

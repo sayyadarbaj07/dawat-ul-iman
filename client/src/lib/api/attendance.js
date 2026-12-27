@@ -1,11 +1,12 @@
 import { request } from "./request";
 
 export const attendanceApi = {
-  getByDate: (date, userType, className, classId) => {
+  getByDate: (date, userType, className, classId, options = {}) => {
     let url = `/attendance?date=${date}`;
     if (userType) url += `&userType=${userType}`;
     if (className) url += `&className=${className}`;
     if (classId) url += `&classId=${classId}`;
+    if (options.skipPopulate) url += `&skipPopulate=true`;
     return request(url);
   },
   

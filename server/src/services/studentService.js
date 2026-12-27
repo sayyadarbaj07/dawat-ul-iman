@@ -136,7 +136,7 @@ class StudentService {
   }
 
   async getAllStudents(query = {}) {
-    const { search, status, className, classId, residential, page = 1, limit = 50 } = query;
+    const { search, status, className, classId, residential, page = 1, limit = 50, fields, skipPopulate } = query;
 
     const filter = {};
 
@@ -183,14 +183,38 @@ class StudentService {
     const parsedLimit = Math.min(parseInt(limit, 10), 5000);
     const skip = (parsedPage - 1) * parsedLimit;
 
-    const total = await Student.countDocuments(filter);
-    const students = await Student.find(filter)
-      .populate("classId", "fullName department")
-      .populate("schoolClassId", "fullName department")
+    const ALLOWED_PROJECTION_FIELDS = new Set([
+      "name", "nameUrdu", "fatherName", "className", "classId", "schoolClassId",
+      "studentClass", "section", "schoolSection", "rollNumber", "admissionNumber",
+      "residential", "status", "admissionDate", "gender", "createdAt",
+    ]);
+    const shouldSkipPopulate = skipPopulate === "true" || skipPopulate === true;
+
+    let studentQuery = Student.find(filter)
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(parsedLimit)
-      .lean();
+      .limit(parsedLimit);
+
+    if (typeof fields === "string" && fields.trim()) {
+      const safeFields = fields
+        .split(",")
+        .map((f) => f.trim())
+        .filter((f) => ALLOWED_PROJECTION_FIELDS.has(f));
+      if (safeFields.length > 0) {
+        studentQuery = studentQuery.select(safeFields.join(" "));
+      }
+    }
+
+    if (!shouldSkipPopulate) {
+      studentQuery = studentQuery
+        .populate("classId", "fullName department")
+        .populate("schoolClassId", "fullName department");
+    }
+
+    const [total, students] = await Promise.all([
+      Student.countDocuments(filter),
+      studentQuery.lean(),
+    ]);
 
     return {
       data: students,

@@ -4,10 +4,13 @@ import {
   GraduationCap,
   CheckCircle2,
   Wallet,
+  AlertTriangle,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { StatCard } from "@/components/ui/StatCard";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 import { formatRs, useDashboardData } from "@/hooks/useDashboardData";
@@ -53,10 +56,32 @@ function DashboardSkeleton() {
 export default function AdminDashboard() {
   const { tr, language } = useLanguage();
   const { user } = useAuth();
-  const { loading, data } = useDashboardData(user);
+  const { loading, data, error, retry } = useDashboardData(user);
 
-  if (loading || !data) {
+  if (loading) {
     return <DashboardSkeleton />;
+  }
+
+  if (!data) {
+    return (
+      <Card className="mx-auto mt-10 max-w-lg p-8 text-center space-y-4">
+        <AlertTriangle className="mx-auto h-10 w-10 text-amber-500" />
+        <div className="space-y-1">
+          <h2 className="text-lg font-semibold text-foreground">
+            {language === "ur" ? "ڈیش بورڈ لوڈ نہیں ہو سکا" : "Unable to load dashboard"}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {error ||
+              (language === "ur"
+                ? "سرور سے جواب ملنے میں زیادہ وقت لگ گیا یا خرابی پیش آئی۔ براہِ کرم دوبارہ کوشش کریں۔"
+                : "The server took too long to respond or returned an error. Please try again.")}
+          </p>
+        </div>
+        <Button onClick={retry} variant="outline">
+          {language === "ur" ? "دوبارہ کوشش کریں" : "Retry"}
+        </Button>
+      </Card>
+    );
   }
 
   const canAccess = data.canAccess;

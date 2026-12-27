@@ -75,17 +75,24 @@ exports.getAttendanceByDate = async (req, res) => {
       Object.assign(query, teacherFilter);
     }
 
-    const { page = 1, limit = 500 } = req.query; // High default for single-day class view
+    const { page = 1, limit = 500, skipPopulate } = req.query; // High default for single-day class view
     const parsedPage = Math.max(1, parseInt(page, 10));
     const parsedLimit = Math.min(parseInt(limit, 10), 1000);
     const skip = (parsedPage - 1) * parsedLimit;
+    const shouldSkipPopulate = skipPopulate === "true" || skipPopulate === true;
 
-    const total = await Attendance.countDocuments(query);
-    const attendance = await Attendance.find(query)
-      .populate('userId', 'name fullName')
+    let attendanceQuery = Attendance.find(query)
       .skip(skip)
-      .limit(parsedLimit)
-      .lean();
+      .limit(parsedLimit);
+
+    if (!shouldSkipPopulate) {
+      attendanceQuery = attendanceQuery.populate('userId', 'name fullName');
+    }
+
+    const [total, attendance] = await Promise.all([
+      Attendance.countDocuments(query),
+      attendanceQuery.lean(),
+    ]);
     
     return sendSuccess(res, 200, "Attendance fetched successfully", {
       data: attendance,

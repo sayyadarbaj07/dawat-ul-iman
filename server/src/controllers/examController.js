@@ -22,12 +22,17 @@ const sendError = (res, statusCode, message, error = null) => {
 
 exports.getAllExams = async (req, res) => {
   try {
-    const { academicYear, class: className, classId, examType } = req.query;
+    const { academicYear, class: className, classId, examType, upcoming, limit } = req.query;
     const filter = {};
     if (academicYear) filter.academicYear = academicYear;
     if (classId) filter.classId = classId;
     if (className) filter.class = className;
     if (examType) filter.examType = examType;
+    if (upcoming === "true") {
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      filter.date = { $gte: todayStart };
+    }
 
     if (req.user && req.user.role === "teacher") {
       const Teacher = require("../models/teacherModel");
@@ -37,21 +42,26 @@ exports.getAllExams = async (req, res) => {
           // If a specific class was requested, ensure it's in their assigned list
           const hasAccess = await verifyTeacherClassAccess(req.user, filter.classId, filter.class);
           if (!hasAccess) {
-             return sendSuccess(res, 200, "Exams fetched successfully", []);
+            return sendSuccess(res, 200, "Exams fetched successfully", []);
           }
         } else {
-           // If no specific class is requested, restrict exams to assigned classes or assigned classIds
-           filter.$or = [
-              { classId: { $in: teacher.assignedClassIds } },
-              { class: { $in: teacher.assignedClasses }, classId: { $exists: false } }
-           ];
+          // If no specific class is requested, restrict exams to assigned classes or assigned classIds
+          filter.$or = [
+            { classId: { $in: teacher.assignedClassIds } },
+            { class: { $in: teacher.assignedClasses }, classId: { $exists: false } }
+          ];
         }
       } else {
         return sendSuccess(res, 200, "Exams fetched successfully", []);
       }
     }
 
-    const exams = await Exam.find(filter).sort({ date: -1 });
+    let examQuery = Exam.find(filter).sort({ date: upcoming === "true" ? 1 : -1 });
+    if (limit !== undefined) {
+      const parsedLimit = Math.min(Math.max(1, parseInt(limit, 10) || 50), 500);
+      examQuery = examQuery.limit(parsedLimit);
+    }
+    const exams = upcoming === "true" ? await examQuery.lean() : await examQuery;
     return sendSuccess(res, 200, "Exams fetched successfully", exams);
   } catch (error) {
     return sendError(res, 500, "Failed to fetch exams", error);
@@ -61,23 +71,23 @@ exports.getAllExams = async (req, res) => {
 exports.createExam = async (req, res) => {
   try {
     if (req.body.classId) {
-       const classDoc = await Class.findById(req.body.classId);
-       if (!classDoc) {
-          return sendError(res, 400, "Invalid classId: Class not found.");
-       }
-       if (classDoc.status !== 'active') {
-          return sendError(res, 400, "Invalid classId: Class is inactive.");
-       }
-       // Derive class string automatically, ignoring frontend value
-       req.body.class = classDoc.fullName;
+      const classDoc = await Class.findById(req.body.classId);
+      if (!classDoc) {
+        return sendError(res, 400, "Invalid classId: Class not found.");
+      }
+      if (classDoc.status !== 'active') {
+        return sendError(res, 400, "Invalid classId: Class is inactive.");
+      }
+      // Derive class string automatically, ignoring frontend value
+      req.body.class = classDoc.fullName;
     } else {
-       return sendError(res, 400, "classId is required.");
+      return sendError(res, 400, "classId is required.");
     }
 
     if (req.user && req.user.role === "teacher") {
       const Teacher = require("../models/teacherModel");
       const teacher = await Teacher.findOne({ userId: req.user._id });
-      
+
       let isAuthorized = false;
       if (teacher && teacher.classTeacherOf) {
         const ctId = typeof teacher.classTeacherOf === 'object' ? teacher.classTeacherOf._id : teacher.classTeacherOf;
@@ -85,7 +95,7 @@ exports.createExam = async (req, res) => {
           isAuthorized = true;
         }
       }
-      
+
       if (!isAuthorized) {
         return sendError(res, 403, "Only the Class Teacher can manage exams for this class.");
       }
@@ -151,13 +161,13 @@ exports.updateExam = async (req, res) => {
     if (!exam) return sendError(res, 404, "Exam not found");
 
     if (req.body.classId && exam.classId && String(req.body.classId) !== String(exam.classId)) {
-        return sendError(res, 400, "classId of a canonical exam is immutable and cannot be changed.");
+      return sendError(res, 400, "classId of a canonical exam is immutable and cannot be changed.");
     }
 
     if (req.user && req.user.role === "teacher") {
       const Teacher = require("../models/teacherModel");
       const teacher = await Teacher.findOne({ userId: req.user._id });
-      
+
       let isAuthorized = false;
       if (teacher && teacher.classTeacherOf) {
         const ctId = typeof teacher.classTeacherOf === 'object' ? teacher.classTeacherOf._id : teacher.classTeacherOf;
@@ -165,7 +175,7 @@ exports.updateExam = async (req, res) => {
           isAuthorized = true;
         }
       }
-      
+
       if (!isAuthorized) {
         return sendError(res, 403, "Only the Class Teacher can manage exams for this class.");
       }
@@ -197,10 +207,10 @@ exports.updateExam = async (req, res) => {
     if (subjects !== undefined) exam.subjects = subjects;
 
     // Proactive Duplicate Check for Update
-    let duplicateQuery = { 
+    let duplicateQuery = {
       _id: { $ne: exam._id },
-      name: exam.name, 
-      academicYear: exam.academicYear 
+      name: exam.name,
+      academicYear: exam.academicYear
     };
     if (exam.classId) {
       duplicateQuery.classId = exam.classId;
@@ -249,7 +259,7 @@ exports.deleteExam = async (req, res) => {
     if (req.user && req.user.role === "teacher") {
       const Teacher = require("../models/teacherModel");
       const teacher = await Teacher.findOne({ userId: req.user._id });
-      
+
       let isAuthorized = false;
       if (teacher && teacher.classTeacherOf) {
         const ctId = typeof teacher.classTeacherOf === 'object' ? teacher.classTeacherOf._id : teacher.classTeacherOf;
@@ -257,7 +267,7 @@ exports.deleteExam = async (req, res) => {
           isAuthorized = true;
         }
       }
-      
+
       if (!isAuthorized) {
         return sendError(res, 403, "Only the Class Teacher can manage exams for this class.");
       }
@@ -313,27 +323,27 @@ exports.saveBulkMarks = async (req, res) => {
     if (req.user && req.user.role === "teacher") {
       const Teacher = require("../models/teacherModel");
       const teacher = await Teacher.findOne({ userId: req.user._id }).session(session);
-      
+
       if (!teacher) {
         throw Object.assign(new Error("Teacher profile not found"), { status: 403 });
       }
 
       let isAuthorized = false;
-      
+
       if (teacher.classTeacherOf) {
         const ctId = typeof teacher.classTeacherOf === 'object' ? teacher.classTeacherOf._id : teacher.classTeacherOf;
         if (exam.classId && String(ctId) === String(exam.classId)) {
           isAuthorized = true;
         }
       }
-      
+
       if (!isAuthorized && teacher.teachingAssignments && teacher.teachingAssignments.length > 0) {
         if (exam.classId) {
           const matches = teacher.teachingAssignments.some(assignment => {
-             const assignmentClassId = assignment.classId && typeof assignment.classId === 'object' ? assignment.classId._id : assignment.classId;
-             const assignmentSubject = assignment.subjectId;
-             return String(assignmentClassId) === String(exam.classId) && 
-                    String(assignmentSubject).toLowerCase().trim() === String(subject).toLowerCase().trim();
+            const assignmentClassId = assignment.classId && typeof assignment.classId === 'object' ? assignment.classId._id : assignment.classId;
+            const assignmentSubject = assignment.subjectId;
+            return String(assignmentClassId) === String(exam.classId) &&
+              String(assignmentSubject).toLowerCase().trim() === String(subject).toLowerCase().trim();
           });
           if (matches) isAuthorized = true;
         }
@@ -348,14 +358,14 @@ exports.saveBulkMarks = async (req, res) => {
     if (validRecords.length === 0 && records.length > 0) {
       throw Object.assign(new Error("Malformed studentId in records"), { status: 400 });
     }
-    
+
     // Extract unique studentIds
     const uniqueStudentIds = [...new Set(validRecords.map(r => String(r.studentId)))];
-    
+
     // Load all students
     const Student = require("../models/studentModel");
     const students = await Student.find({ _id: { $in: uniqueStudentIds } }).session(session);
-    
+
     if (students.length !== uniqueStudentIds.length) {
       throw Object.assign(new Error("One or more students do not exist."), { status: 400 });
     }
@@ -395,7 +405,7 @@ exports.saveBulkMarks = async (req, res) => {
         );
         continue;
       }
-      
+
       const numMarks = Number(record.marks);
       if (numMarks > exam.maxMarks || numMarks < 0) {
         throw Object.assign(new Error(`Marks for student ${record.studentId} are out of bounds (0 - ${exam.maxMarks})`), { status: 400 });
@@ -479,7 +489,7 @@ exports.getCalculatedResults = async (req, res) => {
     // Calculate per student
     const calculated = students.map(student => {
       const studentResults = results.filter(r => String(r.studentId) === String(student._id));
-      
+
       let totalMarks = 0;
       let obtainedMarks = 0;
       let hasFailed = false;
@@ -506,7 +516,7 @@ exports.getCalculatedResults = async (req, res) => {
       });
 
       const finalTotalMarks = exam.subjects.length * exam.maxMarks;
-      
+
       let isAbsentInAny = false;
       exam.subjects.forEach(sub => {
         if (subjectMarks[sub] === null || subjectMarks[sub] === "Absent") {
@@ -554,7 +564,7 @@ exports.getStudentHistoricalResults = async (req, res) => {
       if (!mongoose.Types.ObjectId.isValid(classId)) {
         return sendError(res, 400, "Invalid classId format");
       }
-      
+
       const isDiniyatClass = student.classId && student.classId.toString() === classId;
       const isSchoolClass = student.schoolClassId && student.schoolClassId.toString() === classId;
 
@@ -571,27 +581,27 @@ exports.getStudentHistoricalResults = async (req, res) => {
       }
     } else {
       if (req.user.role === "teacher") {
-         return sendError(res, 400, "classId is required for teachers to fetch historical exams");
+        return sendError(res, 400, "classId is required for teachers to fetch historical exams");
       }
     }
 
     // Get all results for this student
     const studentResults = await ExamResult.find({ studentId }).lean();
-    
+
     // Extract unique exam IDs
     const examIds = [...new Set(studentResults.map(r => String(r.examId)))];
-    
+
     // Fetch those exams
     let examQuery = { _id: { $in: examIds } };
     if (classId) {
-       examQuery.classId = classId;
+      examQuery.classId = classId;
     }
     const exams = await Exam.find(examQuery).lean();
 
     // Calculate historical results
     const history = exams.map(exam => {
       const examResults = studentResults.filter(r => String(r.examId) === String(exam._id));
-      
+
       let obtainedMarks = 0;
       let hasFailed = false;
       let subjectMarks = {};
@@ -702,10 +712,10 @@ exports.mapLegacyExamClass = async (req, res) => {
     }
 
     const oldLegacyClass = exam.class;
-    
+
     exam.classId = classDoc._id;
     exam.class = classDoc.fullName;
-    
+
     // Disable validation if needed, but since it's just class and classId it should be fine.
     await exam.save({ session });
 
