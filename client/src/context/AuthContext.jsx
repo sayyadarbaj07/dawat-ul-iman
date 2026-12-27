@@ -30,6 +30,12 @@ export function AuthProvider({ children }) {
                 return null;
             }
 
+            if (payload.exp && payload.exp * 1000 < Date.now()) {
+                localStorage.removeItem("dawat_user");
+                localStorage.removeItem("dawat_token");
+                return null;
+            }
+
             return storedUser;
         }
         catch (e) {
@@ -48,6 +54,16 @@ export function AuthProvider({ children }) {
             localStorage.removeItem("dawat_token");
         }
     }, [user]);
+
+    useEffect(() => {
+        const handleAuthExpired = () => {
+            localStorage.removeItem("dawat_user");
+            localStorage.removeItem("dawat_token");
+            setUser(null);
+        };
+        window.addEventListener("dawat:auth-expired", handleAuthExpired);
+        return () => window.removeEventListener("dawat:auth-expired", handleAuthExpired);
+    }, []);
 
     const login = async (username, password) => {
         try {

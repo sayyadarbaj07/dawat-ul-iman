@@ -27,13 +27,17 @@ const protect = async (req, res, next) => {
       
       next();
     } catch (error) {
-      console.error(error);
-      res.status(401).json({ message: "Not authorized, token failed" });
+      if (error.name === "TokenExpiredError") {
+        console.warn(`JWT expired for ${req.method} ${req.originalUrl}`);
+        return res.status(401).json({ message: "Not authorized, token expired", code: "TOKEN_EXPIRED" });
+      }
+      console.error("JWT verification failed:", error.message);
+      return res.status(401).json({ message: "Not authorized, token failed" });
     }
   }
 
   if (!token) {
-    res.status(401).json({ message: "Not authorized, no token" });
+    return res.status(401).json({ message: "Not authorized, no token" });
   }
 };
 

@@ -33,6 +33,11 @@ export async function request(path, options = {}, retries = 1) {
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/auth/login")) {
+      localStorage.removeItem("dawat_token");
+      localStorage.removeItem("dawat_user");
+      window.dispatchEvent(new Event("dawat:auth-expired"));
+    }
     const errorMsg = data?.error || data?.message || "Request failed";
     const error = new Error(errorMsg);
     error.response = { data };
