@@ -1944,8 +1944,26 @@ exports.generateClassAttendancePDF = async (req, res) => {
     const uniqueDates = await Attendance.distinct("date", matchQuery);
     const totalWorkingDays = uniqueDates.length;
 
-    // Fetch all students in the class
-    const students = await Student.find(studentMatchQuery).sort({ rollNumber: 1, name: 1 });
+    // Fetch all students in the class and sort numerically by rollNumber, then name
+    const students = await Student.find(studentMatchQuery).lean();
+    students.sort((a, b) => {
+      const rawA = a.rollNumber !== undefined && a.rollNumber !== null ? String(a.rollNumber).trim() : "";
+      const rawB = b.rollNumber !== undefined && b.rollNumber !== null ? String(b.rollNumber).trim() : "";
+      const isNumA = /^\d+$/.test(rawA);
+      const isNumB = /^\d+$/.test(rawB);
+
+      if (isNumA && isNumB) {
+        const numDiff = parseInt(rawA, 10) - parseInt(rawB, 10);
+        if (numDiff !== 0) return numDiff;
+      } else if (isNumA !== isNumB) {
+        return isNumA ? -1 : 1;
+      } else {
+        const rollCmp = rawA.localeCompare(rawB);
+        if (rollCmp !== 0) return rollCmp;
+      }
+
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    });
 
     // Fetch all relevant attendance records
     const attendanceRecords = await Attendance.find(matchQuery);

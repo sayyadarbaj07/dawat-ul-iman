@@ -76,7 +76,8 @@ exports.createStudent = async (req, res) => {
 
     return sendSuccess(res, 201, "Student created successfully", student);
   } catch (error) {
-    return sendError(res, 500, "Failed to create student", error);
+    const status = error.statusCode || (error.name === "ValidationError" ? 400 : error.name === "ConflictError" ? 409 : 500);
+    return sendError(res, status, error.message || "Failed to create student", error);
   }
 };
 
@@ -169,6 +170,19 @@ exports.updateStudent = async (req, res) => {
       }
     }
 
+    // Only administrators can modify roll numbers
+    if (req.user && req.user.role !== "admin") {
+      if (
+        payload.rollNumber !== undefined &&
+        payload.rollNumber !== null &&
+        String(payload.rollNumber).trim() !== "" &&
+        String(payload.rollNumber).trim() !== String(existingStudent.rollNumber || "").trim()
+      ) {
+        return sendError(res, 403, "Forbidden: Only administrators can modify student roll numbers.");
+      }
+      delete payload.rollNumber;
+    }
+
     if (req.body.removePhoto === "true") {
       payload.photo = "";
     }
@@ -231,7 +245,8 @@ exports.updateStudent = async (req, res) => {
 
     return sendSuccess(res, 200, "Student updated successfully", student);
   } catch (error) {
-    return sendError(res, 500, "Failed to update student", error);
+    const status = error.statusCode || (error.name === "ValidationError" ? 400 : error.name === "ConflictError" ? 409 : 500);
+    return sendError(res, status, error.message || "Failed to update student", error);
   }
 };
 
@@ -272,7 +287,9 @@ exports.deleteStudent = async (req, res) => {
       return sendSuccess(res, 200, "Student permanently deleted successfully");
     } catch (error) {
       console.error("Delete Student Error:", error);
-      return sendError(res, 500, "Failed to delete student", error);
+      const status = error.statusCode === 503 ? 503 : 500;
+      const message = status === 503 ? error.message : "Failed to delete student";
+      return sendError(res, status, message, error);
     }
   };
 
@@ -310,7 +327,8 @@ exports.promoteStudent = async (req, res) => {
 
     return sendSuccess(res, 200, "Student promoted successfully", student);
   } catch (error) {
-    return sendError(res, 500, "Failed to promote student", error);
+    const status = error.statusCode || 500;
+    return sendError(res, status, error.message || "Failed to promote student", error);
   }
 };
 
@@ -335,6 +353,7 @@ exports.bulkPromoteStudents = async (req, res) => {
 
     return sendSuccess(res, 200, "Students promoted successfully");
   } catch (error) {
-    return sendError(res, 500, "Failed to promote students", error);
+    const status = error.statusCode || 500;
+    return sendError(res, status, error.message || "Failed to promote students", error);
   }
 };

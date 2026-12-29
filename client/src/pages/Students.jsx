@@ -227,7 +227,6 @@ export default function Students() {
       payload.append("name", formData.fullName);
       if (formData.nameUrdu) payload.append("nameUrdu", formData.nameUrdu);
       payload.append("fatherName", formData.fatherName);
-      payload.append("rollNumber", formData.rollNumber);
       if (formData.schoolClassId) payload.append("schoolClassId", formData.schoolClassId);
       if (formData.schoolSection) payload.append("schoolSection", formData.schoolSection);
       if (formData.classId) {
@@ -349,7 +348,6 @@ export default function Students() {
       payload.append("name", editFormData.name);
       if (editFormData.nameUrdu) payload.append("nameUrdu", editFormData.nameUrdu);
       payload.append("fatherName", editFormData.fatherName);
-      payload.append("rollNumber", editFormData.rollNumber);
       if (editFormData.schoolClassId) payload.append("schoolClassId", editFormData.schoolClassId);
       else payload.append("schoolClassId", "");
       if (editFormData.schoolSection) payload.append("schoolSection", editFormData.schoolSection);
@@ -638,12 +636,13 @@ export default function Students() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="rollNumber">{tr("students", "admissionNumber")}</Label>
-                    <Input dir="ltr" id="rollNumber" placeholder="1, 2, 3..." value={formData.rollNumber} onChange={(e) => setFormData({ ...formData, rollNumber: e.target.value })} />
+                    <Label htmlFor="rollNumber">{tr("students", "rollNumber") || "Roll Number"} <span className="text-xs text-muted-foreground font-normal">(Auto-assigned)</span></Label>
+                    <Input dir="ltr" id="rollNumber" placeholder="Auto-assigned" value="" disabled className="bg-muted cursor-not-allowed" />
+                    <p className="text-xs text-amber-600">Manual roll-number editing temporarily unavailable during migration.</p>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="admissionNumber">{tr("students", "admissionNumber")}</Label>
-                    <Input dir="ltr" id="admissionNumber" placeholder="ADM-001" value={formData.admissionNumber} onChange={(e) => setFormData({ ...formData, admissionNumber: e.target.value })} />
+                    <Label htmlFor="admissionNumber">{tr("students", "admissionNumber") || "Admission Number"} <span className="text-xs text-muted-foreground font-normal">(Permanent School ID)</span></Label>
+                    <Input dir="ltr" id="admissionNumber" placeholder="Auto-generated" value={formData.admissionNumber} onChange={(e) => setFormData({ ...formData, admissionNumber: e.target.value })} />
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="admissionDate">{tr("students", "admissionDate")}</Label>
@@ -808,19 +807,20 @@ export default function Students() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="edit-rollNumber">Roll Number</Label>
-                    <Input dir="ltr" id="edit-rollNumber" value={editFormData.rollNumber} onChange={(e) => setEditFormData({ ...editFormData, rollNumber: e.target.value })} />
+                    <Label htmlFor="edit-rollNumber">{tr("students", "rollNumber") || "Roll Number"} <span className="text-xs text-muted-foreground font-normal">(Global Roll No.)</span></Label>
+                    <Input dir="ltr" id="edit-rollNumber" value={editFormData.rollNumber} disabled className="bg-muted cursor-not-allowed" />
+                    <p className="text-xs text-amber-600">Manual roll-number editing temporarily unavailable during migration.</p>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="edit-admissionNumber">Admission Number</Label>
-                    <Input dir="ltr" id="edit-admissionNumber" value={editFormData.admissionNumber} onChange={(e) => setEditFormData({ ...editFormData, admissionNumber: e.target.value })} />
+                    <Label htmlFor="edit-admissionNumber">{tr("students", "admissionNumber") || "Admission Number"} <span className="text-xs text-muted-foreground font-normal">(Permanent School ID)</span></Label>
+                    <Input dir="ltr" id="edit-admissionNumber" disabled value={editFormData.admissionNumber} className="bg-muted cursor-not-allowed" title="Permanent admission number cannot be modified" />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="edit-admissionDate">Admission Date</Label>
+                    <Label htmlFor="edit-admissionDate">{tr("students", "admissionDate") || "Admission Date"}</Label>
                     <Input dir="ltr" id="edit-admissionDate" type="date" value={editFormData.admissionDate} onChange={(e) => setEditFormData({ ...editFormData, admissionDate: e.target.value })} />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="edit-section">Section</Label>
+                    <Label htmlFor="edit-section">{tr("students", "section") || "Section"}</Label>
                     <Input dir="auto" id="edit-section" value={editFormData.section} onChange={(e) => setEditFormData({ ...editFormData, section: e.target.value })} />
                   </div>
                   <div className="grid gap-2">
@@ -961,7 +961,7 @@ export default function Students() {
             <TableHeader className="bg-muted/40">
               <TableRow className="hover:bg-transparent border-b-border/60">
                 <TableHead className="w-[100px] text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Roll No.
+                  {tr("students", "rollNumber") || "Roll No."}
                 </TableHead>
                 <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{tr("students", "studentName")}</TableHead>
                 <TableHead className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{tr("students", "fatherName")}</TableHead>

@@ -1,6 +1,6 @@
 const Student = require("../models/studentModel");
 const Class = require("../models/classModel");
-const ClassRollCounter = require("../models/classRollCounterModel");
+const RollCounter = require("../models/rollCounterModel");
 const AdmissionCounter = require("../models/admissionCounterModel");
 const { transliterateUrduToEnglish, ARABIC_RE } = require("../utils/transliteration");
 
@@ -9,7 +9,7 @@ class StudentService {
     let counter = await AdmissionCounter.findOneAndUpdate(
       { _id: 'global' },
       { $inc: { lastAdmissionNumber: 1 } },
-      { new: true, upsert: false }
+      { returnDocument: 'after', upsert: false }
     );
     if (counter) return counter.lastAdmissionNumber.toString();
     
@@ -35,14 +35,91 @@ class StudentService {
         counter = await AdmissionCounter.findOneAndUpdate(
           { _id: 'global' },
           { $inc: { lastAdmissionNumber: 1 } },
-          { new: true }
+          { returnDocument: 'after' }
         );
         if (counter) return counter.lastAdmissionNumber.toString();
       }
       throw e;
     }
   }
+
+  async _getNextRollNumber() {
+    // 1. Try atomic increment on global school-wide roll counter
+    let counter = await RollCounter.findOneAndUpdate(
+      { _id: "global" },
+      { $inc: { lastRollNumber: 1 } },
+      { returnDocument: "after", upsert: false }
+    );
+
+    if (counter) {
+      return counter.lastRollNumber.toString();
+    }
+
+    // 2. Counter doesn't exist yet. Seed it from max numeric rollNumber across all students
+    const students = await Student.find({}).select("rollNumber").lean();
+    let maxRoll = 0;
+    for (const student of students) {
+      if (student.rollNumber) {
+        const str = student.rollNumber.toString().trim();
+        if (/^\d+$/.test(str)) {
+          const parsed = parseInt(str, 10);
+          if (parsed > maxRoll) {
+            maxRoll = parsed;
+          }
+        }
+      }
+    }
+
+    const nextRoll = maxRoll + 1;
+
+    // 3. Atomically create the global counter document
+    try {
+      counter = await RollCounter.create({
+        _id: "global",
+        lastRollNumber: nextRoll,
+      });
+      return counter.lastRollNumber.toString();
+    } catch (error) {
+      if (error.code === 11000) {
+        counter = await RollCounter.findOneAndUpdate(
+          { _id: "global" },
+          { $inc: { lastRollNumber: 1 } },
+          { returnDocument: "after" }
+        );
+        if (counter) return counter.lastRollNumber.toString();
+      }
+      throw error;
+    }
+  }
+
+  async _checkMaintenanceLock() {
+    const mongoose = require("mongoose");
+    if (!mongoose.connection || mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+      const error = new Error("Service temporarily unavailable: Unable to verify maintenance lock status.");
+      error.statusCode = 503;
+      error.name = "ServiceUnavailableError";
+      throw error;
+    }
+
+    try {
+      const settings = await mongoose.connection.db.collection("system_settings").findOne({ _id: "maintenance" });
+      if (settings && settings.rollMigrationLock) {
+        const error = new Error("Service temporarily unavailable: School-wide roll number migration is actively running. Please retry in a moment.");
+        error.statusCode = 503;
+        error.name = "ServiceUnavailableError";
+        throw error;
+      }
+    } catch (err) {
+      if (err.statusCode === 503) throw err;
+      const lockErr = new Error("Service temporarily unavailable: Maintenance lock verification failed.");
+      lockErr.statusCode = 503;
+      lockErr.name = "ServiceUnavailableError";
+      throw lockErr;
+    }
+  }
+
   async createStudent(payload) {
+    await this._checkMaintenanceLock();
     if (payload.classId) {
       const cls = await Class.findById(payload.classId);
       if (!cls || cls.status !== "active") {
@@ -53,13 +130,6 @@ class StudentService {
       // Do not dual-write className/studentClass when canonical classId is provided
       payload.className = undefined;
       payload.studentClass = undefined;
-      
-      try {
-        const nextRoll = await this._getNextRollNumber(payload.classId);
-        payload.rollNumber = nextRoll.toString();
-      } catch (err) {
-        throw new Error("Failed to assign roll number: " + err.message);
-      }
     }
     if (payload.schoolClassId) {
       const cls = await Class.findById(payload.schoolClassId);
@@ -79,61 +149,23 @@ class StudentService {
       payload.fatherName = transliterateUrduToEnglish(payload.fatherName);
     }
     
-    payload.admissionNumber = await this._getNextAdmissionNumber();
-    const student = await Student.create(payload);
-    return student;
-  }
-
-  async _getNextRollNumber(classId) {
-    // 1. Try normal atomic increment first
-    let counter = await ClassRollCounter.findOneAndUpdate(
-      { classId },
-      { $inc: { lastRollNumber: 1 } },
-      { new: true }
-    );
-
-    if (counter) {
-      return counter.lastRollNumber;
-    }
-
-    // 2. Counter doesn't exist. Find max roll from existing students safely
-    const students = await Student.find({ classId }).select("rollNumber").lean();
-    let maxRoll = 0;
-    for (const student of students) {
-      if (student.rollNumber) {
-        const str = student.rollNumber.trim();
-        if (/^\d+$/.test(str)) { // strictly digits
-          const parsed = parseInt(str, 10);
-          if (parsed > maxRoll) {
-            maxRoll = parsed;
-          }
-        }
-      }
-    }
-
-    const nextRoll = maxRoll + 1;
-
-    // 3. Try to create the counter atomically
-    try {
-      counter = await ClassRollCounter.create({
-        classId,
-        lastRollNumber: nextRoll
-      });
-      return counter.lastRollNumber;
-    } catch (error) {
-      // If E11000 duplicate key error, another request initialized it a millisecond ago!
-      if (error.code === 11000) {
-        // Just retry the atomic increment
-        counter = await ClassRollCounter.findOneAndUpdate(
-          { classId },
-          { $inc: { lastRollNumber: 1 } },
-          { new: true }
-        );
-        if (counter) return counter.lastRollNumber;
-      }
+    // Temporary safety restriction: reject manual roll number assignment until migration completes
+    if (payload.rollNumber !== undefined && payload.rollNumber !== null && payload.rollNumber.toString().trim() !== "") {
+      const error = new Error("Manual roll-number editing temporarily unavailable during migration.");
+      error.name = "ConflictError";
+      error.statusCode = 409;
       throw error;
     }
+    payload.rollNumber = await this._getNextRollNumber();
+    payload.admissionNumber = await this._getNextAdmissionNumber();
+    try {
+      const student = await Student.create(payload);
+      return student;
+    } catch (err) {
+      throw err;
+    }
   }
+
 
   async getAllStudents(query = {}) {
     const { search, status, className, classId, residential, page = 1, limit = 50, fields, skipPopulate } = query;
@@ -232,6 +264,7 @@ class StudentService {
   }
 
   async updateStudent(id, payload) {
+    await this._checkMaintenanceLock();
     if (payload.classId) {
       const cls = await Class.findById(payload.classId);
       if (!cls || cls.status !== "active") {
@@ -253,9 +286,27 @@ class StudentService {
       }
     }
 
-    // SECURITY: Prevent tampering with auto-generated identifiers
+    // Temporary safety restriction: reject manual roll number changes until migration completes
+    if (payload.rollNumber !== undefined && payload.rollNumber !== null) {
+      const targetRoll = payload.rollNumber.toString().trim();
+      const currentStudent = await Student.findById(id).select("rollNumber").lean();
+      const existingRoll =
+        currentStudent && currentStudent.rollNumber !== undefined && currentStudent.rollNumber !== null
+          ? currentStudent.rollNumber.toString().trim()
+          : "";
+
+      if (targetRoll !== existingRoll) {
+        const error = new Error("Manual roll-number editing temporarily unavailable during migration.");
+        error.name = "ConflictError";
+        error.statusCode = 409;
+        throw error;
+      }
+    }
     delete payload.rollNumber;
+
+    // SECURITY: Prevent tampering with admission number
     delete payload.admissionNumber;
+
 
     if (payload.name && ARABIC_RE.test(payload.name)) {
       if (!payload.nameUrdu) payload.nameUrdu = payload.name;
@@ -267,12 +318,13 @@ class StudentService {
     }
 
     return Student.findByIdAndUpdate(id, payload, {
-      new: true,
+      returnDocument: 'after',
       runValidators: true,
     });
   }
 
   async deleteStudent(id) {
+      await this._checkMaintenanceLock();
       const mongoose = require("mongoose");
       const session = await mongoose.startSession();
       session.startTransaction();
@@ -333,6 +385,7 @@ class StudentService {
       }
     }
   async promoteStudent(id, promotionData, user) {
+    await this._checkMaintenanceLock();
     const student = await Student.findById(id);
     if (!student) throw new Error("Student not found");
 
@@ -354,32 +407,27 @@ class StudentService {
       toClass = promotionData.toClass || promotionData.studentClass || promotionData.className;
     }
 
-    let toRollNumber = "";
-      if (cls) {
-        toRollNumber = (await this._getNextRollNumber(cls._id)).toString();
-      }
-  
-      const historyEntry = {
-        fromAcademicYear: promotionData.fromAcademicYear,
-        toAcademicYear: promotionData.toAcademicYear,
-        fromClass: student.studentClass || student.className || "Unknown",
-        fromRollNumber: student.rollNumber || "",
-        toClass,
-        toRollNumber,
-        status: promotionData.status || "Promoted",
-        date: new Date(),
-        updatedBy: user ? user._id : null,
-        notes: promotionData.notes || ""
-      };
+    // Preserve existing global roll number on class promotion
+    const preservedRoll = student.rollNumber || "";
+
+    const historyEntry = {
+      fromAcademicYear: promotionData.fromAcademicYear,
+      toAcademicYear: promotionData.toAcademicYear,
+      fromClass: student.studentClass || student.className || "Unknown",
+      fromRollNumber: preservedRoll,
+      toClass,
+      toRollNumber: preservedRoll,
+      status: promotionData.status || "Promoted",
+      date: new Date(),
+      updatedBy: user ? user._id : null,
+      notes: promotionData.notes || ""
+    };
 
     student.promotionHistory.push(historyEntry);
     
     if (cls) {
-        student.classId = cls._id;
-        student.rollNumber = historyEntry.toRollNumber;
-        // We deliberately DO NOT dual-write className/studentClass
-        // to avoid conflicting string formats vs ObjectIds.
-      } else {
+      student.classId = cls._id;
+    } else {
       if (promotionData.className) student.className = promotionData.className;
       if (promotionData.studentClass) student.studentClass = promotionData.studentClass;
     }
@@ -389,9 +437,21 @@ class StudentService {
   }
 
   async bulkPromoteStudents(studentIds, promotionData, user) {
+    await this._checkMaintenanceLock();
     const mongoose = require("mongoose");
-    const session = await mongoose.startSession();
-    session.startTransaction();
+    let session = null;
+    let supportsTransactions = true;
+
+    try {
+      session = await mongoose.startSession();
+      session.startTransaction();
+    } catch (e) {
+      supportsTransactions = false;
+      if (session) {
+        try { session.endSession(); } catch (_) {}
+        session = null;
+      }
+    }
 
     try {
       if (!Array.isArray(studentIds) || studentIds.length === 0) {
@@ -401,7 +461,26 @@ class StudentService {
         throw new Error("Target academic year and class are required");
       }
 
-      const students = await Student.find({ _id: { $in: studentIds } }).session(session);
+      const query = Student.find({ _id: { $in: studentIds } });
+      if (session && supportsTransactions) query.session(session);
+      let students;
+      try {
+        students = await query;
+      } catch (err) {
+        if (err.code === 20 || err.codeName === "IllegalOperation") {
+          // Fallback if standalone MongoDB does not support transactions
+          supportsTransactions = false;
+          if (session) {
+            try { await session.abortTransaction(); } catch (_) {}
+            try { session.endSession(); } catch (_) {}
+            session = null;
+          }
+          students = await Student.find({ _id: { $in: studentIds } });
+        } else {
+          throw err;
+        }
+      }
+
       if (students.length !== studentIds.length) {
         throw new Error("One or more students not found");
       }
@@ -417,7 +496,9 @@ class StudentService {
         let toClass = "Unknown";
         let cls = null;
         if (promotionData.classId) {
-          cls = await Class.findById(promotionData.classId).session(session);
+          const clsQuery = Class.findById(promotionData.classId);
+          if (session && supportsTransactions) clsQuery.session(session);
+          cls = await clsQuery;
           if (cls && cls.status === "active") {
             toClass = cls.fullName;
           }
@@ -425,11 +506,16 @@ class StudentService {
           toClass = promotionData.toClass || promotionData.studentClass || promotionData.className;
         }
 
+        // Preserve existing global roll number on bulk class promotion
+        const preservedRoll = student.rollNumber || "";
+
         const historyEntry = {
           fromAcademicYear: promotionData.fromAcademicYear,
           toAcademicYear: promotionData.toAcademicYear,
           fromClass: student.studentClass || student.className || "Unknown",
+          fromRollNumber: preservedRoll,
           toClass,
+          toRollNumber: preservedRoll,
           status: promotionData.status || "Promoted",
           date: new Date(),
           updatedBy: user ? user._id : null,
@@ -440,7 +526,6 @@ class StudentService {
         
         if (cls) {
           student.classId = cls._id;
-          // Do not dual-write legacy strings
         } else {
           if (promotionData.className) student.className = promotionData.className;
           if (promotionData.studentClass) student.studentClass = promotionData.studentClass;
@@ -448,15 +533,23 @@ class StudentService {
         
         if (promotionData.schoolClass) student.schoolClass = promotionData.schoolClass;
 
-        await student.save({ session });
+        if (session && supportsTransactions) {
+          await student.save({ session });
+        } else {
+          await student.save();
+        }
       }
 
-      await session.commitTransaction();
-      session.endSession();
+      if (session && supportsTransactions) {
+        await session.commitTransaction();
+        session.endSession();
+      }
       return true;
     } catch (error) {
-      await session.abortTransaction();
-      session.endSession();
+      if (session && supportsTransactions) {
+        try { await session.abortTransaction(); } catch (_) {}
+        try { session.endSession(); } catch (_) {}
+      }
       throw error;
     }
   }

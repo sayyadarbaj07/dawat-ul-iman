@@ -161,6 +161,13 @@ exports.updateClassStatus = async (req, res) => {
 };
 
 exports.deleteClass = async (req, res) => {
+    try {
+      const studentService = require("../services/studentService");
+      await studentService._checkMaintenanceLock();
+    } catch (error) {
+      return sendError(res, error.statusCode || 503, error.message || "Service temporarily unavailable", error);
+    }
+
     const session = await mongoose.startSession();
     session.startTransaction();
     

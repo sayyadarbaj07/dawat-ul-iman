@@ -107,6 +107,7 @@ const studentSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    autoIndex: false, // Prevents automatic index build errors against pre-migration duplicates; unique index is created post-migration
     toJSON: { virtuals: true },
     toObject: { virtuals: true }
   },
@@ -132,12 +133,21 @@ studentSchema.index({
   rollNumber: "text",
 });
 
-// NEW: Optimized index for heavy class-wise lookups (Exam generation, Directory, PDF reports)
+// Non-unique index for fast rollNumber lookups and class-wise roll sorting
+studentSchema.index({ rollNumber: 1 });
+studentSchema.index({ classId: 1, rollNumber: 1 });
+
+// Optimized index for heavy class-wise lookups (Exam generation, Directory, PDF reports)
 studentSchema.index({ className: 1, status: 1 });
 
-// NEW: Optimized index for classId lookup (Attendance page)
+// Optimized index for classId lookup (Attendance page)
 studentSchema.index({ classId: 1, status: 1 });
 
 studentSchema.index({ schoolClassId: 1, status: 1 });
 
-module.exports = mongoose.model("Student", studentSchema);
+const Student = mongoose.model("Student", studentSchema);
+Student.on('index', (err) => {
+  if (err) console.warn("Notice: Student background index status:", err.message);
+});
+
+module.exports = Student;
