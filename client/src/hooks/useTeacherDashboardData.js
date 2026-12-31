@@ -35,7 +35,11 @@ export function useTeacherDashboardData(user) {
         const [meRes, classesRes, studentsRes, attendanceRes, examsRes] = await Promise.allSettled([
           teacherApi.getMe(),
           classApi.getClasses(),
-          studentApi.list(),
+          studentApi.list({
+            limit: 5000,
+            fields: "status,classId,schoolClassId",
+            skipPopulate: true,
+          }),
           attendanceApi.getByDate(today, "Student"),
           examApi.listExams(),
         ]);
@@ -49,8 +53,10 @@ export function useTeacherDashboardData(user) {
         const exams = unwrap(examsRes) || [];
 
         const assignedClasses = [];
+        const schoolClassRows = [];
         let totalStudents = 0;
         let pendingAttendanceCount = 0;
+        const uniqueSchoolStudentIds = new Set();
 
         // Use a Set to track unique students across all assigned classes
         const uniqueStudentIds = new Set();
@@ -108,6 +114,28 @@ export function useTeacherDashboardData(user) {
               isPending,
               subjects: assignments
             });
+
+            if (classDoc && classDoc.department === "school") {
+              classStudents.forEach((s) => {
+                if (s._id) uniqueSchoolStudentIds.add(String(s._id));
+              });
+              const clsPending = Math.max(classStudents.length - classAttendance.length, 0);
+              const clsPercent =
+                classStudents.length > 0 && classAttendance.length > 0
+                  ? Math.round((present / classStudents.length) * 100)
+                  : null;
+              schoolClassRows.push({
+                _id: String(classId),
+                name: className,
+                section: classDoc.section || "",
+                studentCount: classStudents.length,
+                present,
+                absent,
+                pending: clsPending,
+                markedCount: classAttendance.length,
+                percent: clsPercent,
+              });
+            }
           });
           totalStudents = uniqueStudentIds.size;
         }
@@ -118,12 +146,30 @@ export function useTeacherDashboardData(user) {
           .sort((a, b) => new Date(a.date) - new Date(b.date))
           .slice(0, 5);
 
+        const schoolPresent = schoolClassRows.reduce((sum, r) => sum + r.present, 0);
+        const schoolAbsent = schoolClassRows.reduce((sum, r) => sum + r.absent, 0);
+        const schoolPending = schoolClassRows.reduce((sum, r) => sum + r.pending, 0);
+        const schoolMarked = schoolClassRows.reduce((sum, r) => sum + r.markedCount, 0);
+        const schoolTotal = uniqueSchoolStudentIds.size;
+        const schoolPercent =
+          schoolTotal > 0 && schoolMarked > 0
+            ? Math.round((schoolPresent / schoolTotal) * 100)
+            : null;
+
         setData({
           teacherName: teacher?.name || user?.name,
           teacherInfo: teacher,
           assignedClasses,
           totalStudents,
           pendingAttendanceCount,
+          schoolOverview: {
+            totalStudents: schoolTotal,
+            present: schoolPresent,
+            absent: schoolAbsent,
+            pending: schoolPending,
+            percent: schoolPercent,
+            classes: schoolClassRows,
+          },
           upcomingExams,
           canAccess: (href) => Boolean(user?.role && ROLE_PERMISSIONS[user.role]?.includes(href)),
         });

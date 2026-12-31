@@ -3,6 +3,7 @@ import {
   studentApi,
   teacherApi,
   attendanceApi,
+  classApi,
   examApi,
   financeApi,
   eventApi,
@@ -114,7 +115,7 @@ export function useDashboardData(user) {
             ? Promise.reject(new Error("Unauthorized"))
             : studentApi.list({
                 limit: 5000,
-                fields: "status,className,admissionDate,residential",
+                fields: "status,className,schoolClassId,admissionDate,residential",
                 skipPopulate: true,
               }),
           reportApi.getSummary(),
@@ -122,9 +123,12 @@ export function useDashboardData(user) {
           role === "admin"
             ? attendanceApi.getByDate(today, "Student", null, null, { skipPopulate: true })
             : Promise.reject(new Error("Skipped")),
+          role === "accountant"
+            ? Promise.reject(new Error("Skipped"))
+            : classApi.getClasses(),
         ];
 
-        const [studentRes, reportRes, meRes, adminAttendanceRes] = await Promise.allSettled(phase1Promises);
+        const [studentRes, reportRes, meRes, adminAttendanceRes, classesRes] = await Promise.allSettled(phase1Promises);
 
         if (cancelled) return;
 
@@ -214,10 +218,72 @@ export function useDashboardData(user) {
         const studentCount = studentListOk ? activeStudents.length : reportSummary?.totalStudents ?? null;
         const teacherCount = reportSummary?.totalTeachers ?? null;
 
+        // School-only Student Count & Today's Attendance (strictly separated from Diniyat/Madrasa)
+        const allClasses = unwrap(classesRes) || [];
+        const schoolClasses = allClasses.filter((c) => c.department === "school" && c.status !== "inactive");
+        const schoolClassIdSet = new Set(schoolClasses.map((c) => String(c._id)));
+        const schoolStudents = activeStudents.filter((s) => {
+          const sid = s.schoolClassId && typeof s.schoolClassId === "object" ? s.schoolClassId._id : s.schoolClassId;
+          return sid && schoolClassIdSet.has(String(sid));
+        });
+
+        const schoolClassRows = schoolClasses.map((cls) => {
+          const cid = String(cls._id);
+          const enrolledList = schoolStudents.filter((s) => {
+            const sid = s.schoolClassId && typeof s.schoolClassId === "object" ? s.schoolClassId._id : s.schoolClassId;
+            return String(sid) === cid;
+          });
+          const records = attendance.filter((a) => {
+            const aid = a.classId && typeof a.classId === "object" ? a.classId._id : a.classId;
+            return String(aid) === cid;
+          });
+          const present = records.filter((r) => isPresentStatus(r.status)).length;
+          const absent = records.filter((r) => r.status === "Absent").length;
+          const pending = Math.max(enrolledList.length - records.length, 0);
+          const percent =
+            enrolledList.length > 0 && records.length > 0
+              ? Math.round((present / enrolledList.length) * 100)
+              : null;
+          return {
+            _id: cid,
+            name: cls.fullName || cls.name,
+            section: cls.section || "",
+            studentCount: enrolledList.length,
+            present,
+            absent,
+            pending,
+            markedCount: records.length,
+            percent,
+          };
+        });
+
+        const schoolPresent = schoolClassRows.reduce((sum, r) => sum + r.present, 0);
+        const schoolAbsent = schoolClassRows.reduce((sum, r) => sum + r.absent, 0);
+        const schoolPending = schoolClassRows.reduce((sum, r) => sum + r.pending, 0);
+        const schoolMarked = schoolClassRows.reduce((sum, r) => sum + r.markedCount, 0);
+        const schoolTotal = schoolStudents.length;
+        const schoolPercent =
+          schoolTotal > 0 && schoolMarked > 0
+            ? Math.round((schoolPresent / schoolTotal) * 100)
+            : null;
+
+        const schoolOverview =
+          role === "accountant"
+            ? null
+            : {
+                totalStudents: schoolTotal,
+                present: schoolPresent,
+                absent: schoolAbsent,
+                pending: schoolPending,
+                percent: schoolPercent,
+                classes: schoolClassRows,
+              };
+
         // Partially set critical data and finish main loading
         setData({
           studentCount,
           teacherCount,
+          schoolOverview,
           admittedThisMonth: studentListOk ? admittedThisMonth : null,
           studentSpark: studentListOk
             ? monthSparkline(activeStudents, (s) => (s.admissionDate ? new Date(s.admissionDate) : null))

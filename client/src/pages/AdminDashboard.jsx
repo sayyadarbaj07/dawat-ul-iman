@@ -24,6 +24,7 @@ import { QuickActions } from "@/components/dashboard/QuickActions";
 import { ResidentialCard } from "@/components/dashboard/ResidentialCard";
 import { NextEventCard } from "@/components/dashboard/NextEventCard";
 import { ActivityFeed } from "@/components/dashboard/ActivityFeed";
+import { SchoolSectionCard } from "@/components/dashboard/SchoolSectionCard";
 import { sectionMotion } from "@/components/dashboard/primitives";
 
 function DashboardSkeleton() {
@@ -188,6 +189,15 @@ export default function AdminDashboard() {
           </div>
         )}
       </motion.div>
+
+      {data.schoolOverview && (
+        <motion.div variants={sectionMotion}>
+          <SchoolSectionCard
+            schoolOverview={data.schoolOverview}
+            canAccess={canAccess}
+          />
+        </motion.div>
+      )}
 
       <motion.div
         variants={sectionMotion}

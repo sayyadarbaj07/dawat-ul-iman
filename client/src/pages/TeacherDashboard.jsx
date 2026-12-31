@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { SchoolSectionCard } from "@/components/dashboard/SchoolSectionCard";
 
 export default function TeacherDashboard() {
   const { user } = useAuth();
@@ -230,6 +231,13 @@ export default function TeacherDashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {data.schoolOverview && (
+        <SchoolSectionCard
+          schoolOverview={data.schoolOverview}
+          canAccess={data.canAccess}
+        />
+      )}
 
     </div>
   );
