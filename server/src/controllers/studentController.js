@@ -170,17 +170,18 @@ exports.updateStudent = async (req, res) => {
       }
     }
 
-    // Only administrators can modify roll numbers
-    if (req.user && req.user.role !== "admin") {
+    // Only administrators and teachers can modify roll numbers or admission numbers
+    if (req.user && !["admin", "teacher"].includes(req.user.role)) {
       if (
         payload.rollNumber !== undefined &&
         payload.rollNumber !== null &&
         String(payload.rollNumber).trim() !== "" &&
         String(payload.rollNumber).trim() !== String(existingStudent.rollNumber || "").trim()
       ) {
-        return sendError(res, 403, "Forbidden: Only administrators can modify student roll numbers.");
+        return sendError(res, 403, "Forbidden: Only administrators and teachers can modify student roll numbers.");
       }
       delete payload.rollNumber;
+      delete payload.admissionNumber;
     }
 
     if (req.body.removePhoto === "true") {

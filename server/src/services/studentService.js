@@ -43,53 +43,95 @@ class StudentService {
     }
   }
 
-  async _getNextRollNumber() {
-    // 1. Try atomic increment on global school-wide roll counter
-    let counter = await RollCounter.findOneAndUpdate(
+  async _syncRollCounterMax(rollNum) {
+    if (!Number.isFinite(rollNum) || rollNum <= 0) return;
+    const updated = await RollCounter.findOneAndUpdate(
       { _id: "global" },
-      { $inc: { lastRollNumber: 1 } },
+      { $max: { lastRollNumber: rollNum } },
       { returnDocument: "after", upsert: false }
     );
+    if (updated) return;
 
-    if (counter) {
-      return counter.lastRollNumber.toString();
-    }
-
-    // 2. Counter doesn't exist yet. Seed it from max numeric rollNumber across all students
     const students = await Student.find({}).select("rollNumber").lean();
-    let maxRoll = 0;
+    let maxRoll = rollNum;
     for (const student of students) {
       if (student.rollNumber) {
         const str = student.rollNumber.toString().trim();
         if (/^\d+$/.test(str)) {
           const parsed = parseInt(str, 10);
-          if (parsed > maxRoll) {
-            maxRoll = parsed;
+          if (parsed > maxRoll) maxRoll = parsed;
+        }
+      }
+    }
+    try {
+      await RollCounter.create({ _id: "global", lastRollNumber: maxRoll });
+    } catch (err) {
+      if (err.code === 11000) {
+        await RollCounter.findOneAndUpdate(
+          { _id: "global" },
+          { $max: { lastRollNumber: maxRoll } },
+          { returnDocument: "after" }
+        );
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  async _getNextRollNumber() {
+    // 1. Try atomic increment on global school-wide roll counter, skipping any already-assigned roll numbers
+    for (let attempt = 0; attempt < 25; attempt++) {
+      let counter = await RollCounter.findOneAndUpdate(
+        { _id: "global" },
+        { $inc: { lastRollNumber: 1 } },
+        { returnDocument: "after", upsert: false }
+      );
+
+      if (!counter) {
+        // 2. Counter doesn't exist yet. Seed it from max numeric rollNumber across all students
+        const students = await Student.find({}).select("rollNumber").lean();
+        let maxRoll = 0;
+        for (const student of students) {
+          if (student.rollNumber) {
+            const str = student.rollNumber.toString().trim();
+            if (/^\d+$/.test(str)) {
+              const parsed = parseInt(str, 10);
+              if (parsed > maxRoll) {
+                maxRoll = parsed;
+              }
+            }
           }
+        }
+
+        const nextRoll = maxRoll + 1;
+        try {
+          counter = await RollCounter.create({
+            _id: "global",
+            lastRollNumber: nextRoll,
+          });
+        } catch (error) {
+          if (error.code === 11000) {
+            counter = await RollCounter.findOneAndUpdate(
+              { _id: "global" },
+              { $inc: { lastRollNumber: 1 } },
+              { returnDocument: "after" }
+            );
+          } else {
+            throw error;
+          }
+        }
+      }
+
+      if (counter) {
+        const candidate = counter.lastRollNumber.toString();
+        const exists = await Student.exists({ rollNumber: candidate });
+        if (!exists) {
+          return candidate;
         }
       }
     }
 
-    const nextRoll = maxRoll + 1;
-
-    // 3. Atomically create the global counter document
-    try {
-      counter = await RollCounter.create({
-        _id: "global",
-        lastRollNumber: nextRoll,
-      });
-      return counter.lastRollNumber.toString();
-    } catch (error) {
-      if (error.code === 11000) {
-        counter = await RollCounter.findOneAndUpdate(
-          { _id: "global" },
-          { $inc: { lastRollNumber: 1 } },
-          { returnDocument: "after" }
-        );
-        if (counter) return counter.lastRollNumber.toString();
-      }
-      throw error;
-    }
+    throw new Error("Unable to allocate a unique sequential roll number after multiple attempts.");
   }
 
   async _checkMaintenanceLock() {
@@ -149,14 +191,40 @@ class StudentService {
       payload.fatherName = transliterateUrduToEnglish(payload.fatherName);
     }
     
-    // Temporary safety restriction: reject manual roll number assignment until migration completes
-    if (payload.rollNumber !== undefined && payload.rollNumber !== null && payload.rollNumber.toString().trim() !== "") {
-      const error = new Error("Manual roll-number editing temporarily unavailable during migration.");
-      error.name = "ConflictError";
-      error.statusCode = 409;
-      throw error;
+    if (payload.dateOfBirth === "") {
+      payload.dateOfBirth = null;
     }
-    payload.rollNumber = await this._getNextRollNumber();
+    if (payload.admissionDate === "") {
+      delete payload.admissionDate;
+    }
+    if (payload.classId === "") {
+      delete payload.classId;
+    }
+
+    const manualRoll =
+      payload.rollNumber !== undefined && payload.rollNumber !== null
+        ? payload.rollNumber.toString().trim()
+        : "";
+
+    if (manualRoll !== "") {
+      const existingWithRoll = await Student.findOne({ rollNumber: manualRoll }).select("_id name").lean();
+      if (existingWithRoll) {
+        const error = new Error(`Roll number "${manualRoll}" is already assigned to another student (${existingWithRoll.name}).`);
+        error.name = "ConflictError";
+        error.statusCode = 409;
+        throw error;
+      }
+      payload.rollNumber = manualRoll;
+      if (/^\d+$/.test(manualRoll)) {
+        const parsedRoll = Number(manualRoll);
+        if (parsedRoll > 0) {
+          await this._syncRollCounterMax(parsedRoll);
+        }
+      }
+    } else {
+      payload.rollNumber = await this._getNextRollNumber();
+    }
+
     payload.admissionNumber = await this._getNextAdmissionNumber();
     try {
       const student = await Student.create(payload);
@@ -286,26 +354,76 @@ class StudentService {
       }
     }
 
-    // Temporary safety restriction: reject manual roll number changes until migration completes
-    if (payload.rollNumber !== undefined && payload.rollNumber !== null) {
-      const targetRoll = payload.rollNumber.toString().trim();
+    if (payload.classId === "") {
+      delete payload.classId;
+    }
+    if (payload.dateOfBirth === "") {
+      payload.dateOfBirth = null;
+    }
+    if (payload.admissionDate === "") {
+      payload.admissionDate = null;
+    }
+
+    // Handle manual roll number updates safely with global duplicate prevention
+    if (payload.rollNumber !== undefined) {
+      const targetRoll = payload.rollNumber === null ? "" : payload.rollNumber.toString().trim();
       const currentStudent = await Student.findById(id).select("rollNumber").lean();
+      if (!currentStudent) {
+        const error = new Error("Student not found");
+        error.statusCode = 404;
+        throw error;
+      }
       const existingRoll =
-        currentStudent && currentStudent.rollNumber !== undefined && currentStudent.rollNumber !== null
+        currentStudent.rollNumber !== undefined && currentStudent.rollNumber !== null
           ? currentStudent.rollNumber.toString().trim()
           : "";
 
       if (targetRoll !== existingRoll) {
-        const error = new Error("Manual roll-number editing temporarily unavailable during migration.");
-        error.name = "ConflictError";
-        error.statusCode = 409;
-        throw error;
+        if (targetRoll === "") {
+          const error = new Error("Roll number cannot be empty.");
+          error.name = "ValidationError";
+          error.statusCode = 400;
+          throw error;
+        }
+        const duplicateRoll = await Student.findOne({ rollNumber: targetRoll, _id: { $ne: id } })
+          .select("_id name")
+          .lean();
+        if (duplicateRoll) {
+          const error = new Error(`Roll number "${targetRoll}" is already assigned to another student (${duplicateRoll.name}).`);
+          error.name = "ConflictError";
+          error.statusCode = 409;
+          throw error;
+        }
+        payload.rollNumber = targetRoll;
+        if (/^\d+$/.test(targetRoll)) {
+          const parsedRoll = Number(targetRoll);
+          if (parsedRoll > 0) {
+            await this._syncRollCounterMax(parsedRoll);
+          }
+        }
+      } else {
+        delete payload.rollNumber;
       }
     }
-    delete payload.rollNumber;
 
-    // SECURITY: Prevent tampering with admission number
-    delete payload.admissionNumber;
+    // Handle admission number updates for authorized admins with duplicate check
+    if (payload.admissionNumber !== undefined) {
+      const targetAdm = payload.admissionNumber === null ? "" : payload.admissionNumber.toString().trim();
+      if (targetAdm === "") {
+        delete payload.admissionNumber;
+      } else {
+        const duplicateAdm = await Student.findOne({ admissionNumber: targetAdm, _id: { $ne: id } })
+          .select("_id name")
+          .lean();
+        if (duplicateAdm) {
+          const error = new Error(`Admission number "${targetAdm}" is already assigned to another student (${duplicateAdm.name}).`);
+          error.name = "ConflictError";
+          error.statusCode = 409;
+          throw error;
+        }
+        payload.admissionNumber = targetAdm;
+      }
+    }
 
 
     if (payload.name && ARABIC_RE.test(payload.name)) {

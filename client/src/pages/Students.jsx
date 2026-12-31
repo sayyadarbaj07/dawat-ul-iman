@@ -14,6 +14,8 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { BackButton } from "@/components/ui/BackButton";
 import { studentApi, attendanceApi, examApi, pdfApi } from "@/lib/api";
+import { API_BASE } from "@/lib/api/request";
+import { useToast } from "@/hooks/use-toast";
 import {
   Search,
   Plus,
@@ -51,6 +53,10 @@ export default function Students() {
   const [, setLocation] = useLocation();
   const { tr, language } = useLanguage();
   const { user } = useAuth();
+  const canManageRollNumbers = user?.role === "admin" || user?.role === "teacher";
+  const { toast } = useToast();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isEditSubmitting, setIsEditSubmitting] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterClassId, setFilterClassId] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
@@ -222,6 +228,8 @@ export default function Students() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       const payload = new FormData();
       payload.append("name", formData.fullName);
@@ -251,12 +259,19 @@ export default function Students() {
       if (formData.guardianName) payload.append("guardianName", formData.guardianName);
       if (formData.guardianContact) payload.append("guardianContact", formData.guardianContact);
       if (formData.guardianRelation) payload.append("guardianRelation", formData.guardianRelation);
+      if (canManageRollNumbers && formData.rollNumber?.trim()) {
+        payload.append("rollNumber", formData.rollNumber.trim());
+      }
       if (formData.admissionNumber) payload.append("admissionNumber", formData.admissionNumber);
       if (formData.admissionDate) payload.append("admissionDate", formData.admissionDate);
       if (formData.section) payload.append("section", formData.section);
 
       await studentApi.createWithFile(payload);
       setIsAddModalOpen(false);
+      toast({
+        title: tr("common", "success") || "Success",
+        description: "Student added successfully.",
+      });
       setFormData({
         fullName: "",
         fatherName: "",
@@ -286,6 +301,13 @@ export default function Students() {
       loadStudents(searchTerm);
     } catch (error) {
       console.error(error);
+      toast({
+        title: tr("common", "error") || "Error",
+        description: error?.message || "Failed to add student.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -296,8 +318,17 @@ export default function Students() {
     try {
       await studentApi.remove(id);
       loadStudents(searchTerm);
+      toast({
+        title: tr("common", "success") || "Success",
+        description: "Student deleted successfully.",
+      });
     } catch (error) {
       console.error(error);
+      toast({
+        title: tr("common", "error") || "Error",
+        description: error?.message || "Failed to delete student.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -309,6 +340,13 @@ export default function Students() {
     if (student.studentClass && student.studentClass.includes(" - ")) {
       [parsedCategory, parsedSub] = student.studentClass.split(" - ");
     }
+
+    const formatDateInput = (value) => {
+      if (!value) return "";
+      const parsed = new Date(value);
+      return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().split("T")[0];
+    };
+    const backendOrigin = API_BASE.replace(/\/api\/?$/, "");
     
     setEditFormData({
       name: student.fullName || student.name || "",
@@ -322,9 +360,9 @@ export default function Students() {
       studentClassCategory: parsedCategory || "",
       studentClassSub: parsedSub || "",
       residential: student.residential ?? true,
-      dateOfBirth: student.dateOfBirth ? new Date(student.dateOfBirth).toISOString().split('T')[0] : "",
+      dateOfBirth: formatDateInput(student.dateOfBirth),
       photo: null,
-      photoPreview: student.photo ? `http://localhost:5000${student.photo}` : null,
+      photoPreview: student.photo ? `${backendOrigin}${student.photo}` : null,
       removePhoto: false,
       motherName: student.motherName || "",
       gender: student.gender || "",
@@ -335,7 +373,7 @@ export default function Students() {
       guardianContact: student.guardianContact || "",
       guardianRelation: student.guardianRelation || "",
       admissionNumber: student.admissionNumber || "",
-      admissionDate: student.admissionDate ? new Date(student.admissionDate).toISOString().split('T')[0] : "",
+      admissionDate: formatDateInput(student.admissionDate),
       section: student.section || "",
     });
     setIsEditModalOpen(true);
@@ -343,49 +381,63 @@ export default function Students() {
 
   const handleEditSubmit = async (event) => {
     event.preventDefault();
+    if (isEditSubmitting || !selectedStudent) return;
+    setIsEditSubmitting(true);
     try {
       const payload = new FormData();
-      payload.append("name", editFormData.name);
-      if (editFormData.nameUrdu) payload.append("nameUrdu", editFormData.nameUrdu);
-      payload.append("fatherName", editFormData.fatherName);
-      if (editFormData.schoolClassId) payload.append("schoolClassId", editFormData.schoolClassId);
-      else payload.append("schoolClassId", "");
-      if (editFormData.schoolSection) payload.append("schoolSection", editFormData.schoolSection);
+      payload.append("name", editFormData.name.trim());
+      payload.append("nameUrdu", editFormData.nameUrdu || "");
+      payload.append("fatherName", editFormData.fatherName.trim());
+      payload.append("schoolClassId", editFormData.schoolClassId || "");
+      payload.append("schoolSection", editFormData.schoolSection || "");
       if (editFormData.classId) {
         payload.append("classId", editFormData.classId);
       } else {
-        payload.append("className", editFormData.className);
+        payload.append("className", editFormData.className || "");
         payload.append("studentClass", `${editFormData.studentClassCategory} - ${editFormData.studentClassSub}`);
       }
       payload.append("residential", editFormData.residential === "true" || editFormData.residential === true);
-      
-      if (editFormData.dateOfBirth) {
-        payload.append("dateOfBirth", editFormData.dateOfBirth);
-      }
+      payload.append("dateOfBirth", editFormData.dateOfBirth || "");
       if (editFormData.photo) {
         payload.append("photo", editFormData.photo);
       }
       if (editFormData.removePhoto) {
         payload.append("removePhoto", "true");
       }
-      if (editFormData.motherName) payload.append("motherName", editFormData.motherName);
-      if (editFormData.gender) payload.append("gender", editFormData.gender);
-      if (editFormData.contactNumber) payload.append("contactNumber", editFormData.contactNumber);
-      if (editFormData.email) payload.append("email", editFormData.email);
-      if (editFormData.address) payload.append("address", editFormData.address);
-      if (editFormData.guardianName) payload.append("guardianName", editFormData.guardianName);
-      if (editFormData.guardianContact) payload.append("guardianContact", editFormData.guardianContact);
-      if (editFormData.guardianRelation) payload.append("guardianRelation", editFormData.guardianRelation);
-      if (editFormData.admissionNumber) payload.append("admissionNumber", editFormData.admissionNumber);
-      if (editFormData.admissionDate) payload.append("admissionDate", editFormData.admissionDate);
-      if (editFormData.section) payload.append("section", editFormData.section);
+      payload.append("motherName", editFormData.motherName || "");
+      payload.append("gender", editFormData.gender || "");
+      payload.append("contactNumber", editFormData.contactNumber || "");
+      payload.append("email", editFormData.email || "");
+      payload.append("address", editFormData.address || "");
+      payload.append("guardianName", editFormData.guardianName || "");
+      payload.append("guardianContact", editFormData.guardianContact || "");
+      payload.append("guardianRelation", editFormData.guardianRelation || "");
+      if (canManageRollNumbers) {
+        payload.append("rollNumber", (editFormData.rollNumber || "").trim());
+        if (editFormData.admissionNumber?.trim()) {
+          payload.append("admissionNumber", editFormData.admissionNumber.trim());
+        }
+      }
+      payload.append("admissionDate", editFormData.admissionDate || "");
+      payload.append("section", editFormData.section || "");
 
       const id = selectedStudent._id || selectedStudent.id || selectedStudent.studentId;
       await studentApi.updateWithFile(id, payload);
       setIsEditModalOpen(false);
-      loadStudents(searchTerm);
+      await loadStudents(searchTerm);
+      toast({
+        title: tr("common", "success") || "Success",
+        description: "Student updated successfully.",
+      });
     } catch (error) {
       console.error(error);
+      toast({
+        title: tr("common", "error") || "Error",
+        description: error?.message || "Failed to update student.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsEditSubmitting(false);
     }
   };
 
@@ -636,9 +688,16 @@ export default function Students() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="rollNumber">{tr("students", "rollNumber") || "Roll Number"} <span className="text-xs text-muted-foreground font-normal">(Auto-assigned)</span></Label>
-                    <Input dir="ltr" id="rollNumber" placeholder="Auto-assigned" value="" disabled className="bg-muted cursor-not-allowed" />
-                    <p className="text-xs text-amber-600">Manual roll-number editing temporarily unavailable during migration.</p>
+                    <Label htmlFor="rollNumber">{tr("students", "rollNumber") || "Roll Number"} <span className="text-xs text-muted-foreground font-normal">(Global Roll No.)</span></Label>
+                    <Input
+                      dir="ltr"
+                      id="rollNumber"
+                      placeholder={canManageRollNumbers ? "Auto-assigned if blank" : "Auto-assigned"}
+                      value={canManageRollNumbers ? formData.rollNumber : ""}
+                      disabled={!canManageRollNumbers}
+                      onChange={(e) => setFormData({ ...formData, rollNumber: e.target.value })}
+                      className={!canManageRollNumbers ? "bg-muted cursor-not-allowed" : ""}
+                    />
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="admissionNumber">{tr("students", "admissionNumber") || "Admission Number"} <span className="text-xs text-muted-foreground font-normal">(Permanent School ID)</span></Label>
@@ -670,7 +729,7 @@ export default function Students() {
 
               <DialogFooter className="pt-4 border-t mt-4">
                 <Button variant="outline" type="button" onClick={() => setIsAddModalOpen(false)}>{tr("students", "cancel")}</Button>
-                <Button type="submit">{tr("students", "saveStudent")}</Button>
+                <Button type="submit" disabled={isSubmitting}>{isSubmitting ? "Saving..." : tr("students", "saveStudent")}</Button>
               </DialogFooter>
             </form>
           </DialogContent>
@@ -808,12 +867,25 @@ export default function Students() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="grid gap-2">
                     <Label htmlFor="edit-rollNumber">{tr("students", "rollNumber") || "Roll Number"} <span className="text-xs text-muted-foreground font-normal">(Global Roll No.)</span></Label>
-                    <Input dir="ltr" id="edit-rollNumber" value={editFormData.rollNumber} disabled className="bg-muted cursor-not-allowed" />
-                    <p className="text-xs text-amber-600">Manual roll-number editing temporarily unavailable during migration.</p>
+                    <Input
+                      dir="ltr"
+                      id="edit-rollNumber"
+                      value={editFormData.rollNumber}
+                      disabled={!canManageRollNumbers}
+                      onChange={(e) => setEditFormData({ ...editFormData, rollNumber: e.target.value })}
+                      className={!canManageRollNumbers ? "bg-muted cursor-not-allowed" : ""}
+                    />
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="edit-admissionNumber">{tr("students", "admissionNumber") || "Admission Number"} <span className="text-xs text-muted-foreground font-normal">(Permanent School ID)</span></Label>
-                    <Input dir="ltr" id="edit-admissionNumber" disabled value={editFormData.admissionNumber} className="bg-muted cursor-not-allowed" title="Permanent admission number cannot be modified" />
+                    <Input
+                      dir="ltr"
+                      id="edit-admissionNumber"
+                      value={editFormData.admissionNumber}
+                      disabled={!canManageRollNumbers}
+                      onChange={(e) => setEditFormData({ ...editFormData, admissionNumber: e.target.value })}
+                      className={!canManageRollNumbers ? "bg-muted cursor-not-allowed" : ""}
+                    />
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="edit-admissionDate">{tr("students", "admissionDate") || "Admission Date"}</Label>
@@ -841,7 +913,7 @@ export default function Students() {
 
               <DialogFooter className="pt-4 border-t mt-4">
                 <Button variant="outline" type="button" onClick={() => setIsEditModalOpen(false)}>{tr("students", "cancel")}</Button>
-                <Button type="submit">{tr("students", "saveChanges")}</Button>
+                <Button type="submit" disabled={isEditSubmitting}>{isEditSubmitting ? "Saving..." : tr("students", "saveChanges")}</Button>
               </DialogFooter>
             </form>
           </DialogContent>
