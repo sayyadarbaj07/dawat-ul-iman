@@ -120,6 +120,10 @@ app.get("/health", (req, res) => {
   res.status(200).json({ success: true, message: "Server is healthy" });
 });
 
+app.get("/api/health", (req, res) => {
+  res.status(200).json({ success: true, message: "Server is healthy" });
+});
+
 app.use("/api/students", studentRoutes);
 app.use("/api/auth", authLimiter, authRoutes); // Apply strict limiter to auth routes
 app.use("/api/teachers", teacherRoutes);

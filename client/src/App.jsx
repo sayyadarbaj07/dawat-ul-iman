@@ -12,6 +12,7 @@ import { Layout } from "@/components/layout/Layout";
 import { AuthProvider, useAuth, ROLE_PERMISSIONS } from "@/context/AuthContext";
 import { SettingsProvider } from "@/context/SettingsContext";
 import { LanguageProvider } from "@/context/LanguageContext";
+import { ServerWakeupGate } from "@/components/layout/ServerWakeupGate";
 import Login from "@/pages/Login";
 import Dashboard from "@/pages/Dashboard";
 import Students from "@/pages/Students";
@@ -140,7 +141,9 @@ function App() {
               <WouterRouter
                 base={(import.meta.env?.BASE_URL || "").replace(/\/$/, "")}
               >
-                <Router />
+                <ServerWakeupGate>
+                  <Router />
+                </ServerWakeupGate>
               </WouterRouter>
             </LanguageProvider>
           </SettingsProvider>
