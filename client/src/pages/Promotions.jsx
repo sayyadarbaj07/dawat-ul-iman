@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { studentApi, settingsApi, classApi } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
-import { getLocalizedStudentName } from "@/utils/localizationUtils";
+import { getLocalizedStudentName, getLocalizedFatherName } from "@/utils/localizationUtils";
 import { useToast } from "@/hooks/use-toast";
 
 export default function Promotions() {
@@ -437,7 +437,7 @@ export default function Promotions() {
                       </TableCell>
                       <TableCell className="font-medium">{student.rollNumber}</TableCell>
                       <TableCell>{getLocalizedStudentName(student, language)}</TableCell>
-                      <TableCell className="text-muted-foreground">{student.fatherName}</TableCell>
+                      <TableCell className="text-muted-foreground">{getLocalizedFatherName(student, language)}</TableCell>
                       <TableCell>
                         <span className="px-2.5 py-1 text-xs font-medium rounded-full bg-green-100 text-green-700">
                           {student.status}

@@ -46,7 +46,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { useLanguage } from "@/context/LanguageContext";
 import { useLocation } from "wouter";
-import { formatLocalizedNumber, formatLocalizedDate, formatLocalizedPercent, getLocalizedStudentName } from "@/utils/localizationUtils";
+import { formatLocalizedNumber, formatLocalizedDate, formatLocalizedPercent, getLocalizedStudentName, getLocalizedFatherName } from "@/utils/localizationUtils";
 import { useAuth } from "@/context/AuthContext";
 
 export default function Students() {
@@ -68,6 +68,7 @@ export default function Students() {
     fullName: "",
     nameUrdu: "",
     fatherName: "",
+    fatherNameUrdu: "",
     rollNumber: "",
     schoolClassId: "",
     schoolSection: "",
@@ -103,6 +104,7 @@ export default function Students() {
     name: "",
     nameUrdu: "",
     fatherName: "",
+    fatherNameUrdu: "",
     rollNumber: "",
     schoolClassId: "",
     schoolSection: "",
@@ -235,6 +237,7 @@ export default function Students() {
       payload.append("name", formData.fullName);
       if (formData.nameUrdu) payload.append("nameUrdu", formData.nameUrdu);
       payload.append("fatherName", formData.fatherName);
+      if (formData.fatherNameUrdu) payload.append("fatherNameUrdu", formData.fatherNameUrdu);
       if (formData.schoolClassId) payload.append("schoolClassId", formData.schoolClassId);
       if (formData.schoolSection) payload.append("schoolSection", formData.schoolSection);
       if (formData.classId) {
@@ -274,7 +277,9 @@ export default function Students() {
       });
       setFormData({
         fullName: "",
+        nameUrdu: "",
         fatherName: "",
+        fatherNameUrdu: "",
         rollNumber: "",
         schoolClassId: "",
         schoolSection: "",
@@ -352,6 +357,7 @@ export default function Students() {
       name: student.fullName || student.name || "",
       nameUrdu: student.nameUrdu || "",
       fatherName: student.fatherName || "",
+      fatherNameUrdu: student.fatherNameUrdu || "",
       rollNumber: student.rollNumber || "",
       schoolClassId: student.schoolClassId?._id || student.schoolClassId || "",
       schoolSection: student.schoolSection || "",
@@ -386,8 +392,9 @@ export default function Students() {
     try {
       const payload = new FormData();
       payload.append("name", editFormData.name.trim());
-      payload.append("nameUrdu", editFormData.nameUrdu || "");
+      payload.append("nameUrdu", (editFormData.nameUrdu || "").trim());
       payload.append("fatherName", editFormData.fatherName.trim());
+      payload.append("fatherNameUrdu", (editFormData.fatherNameUrdu || "").trim());
       payload.append("schoolClassId", editFormData.schoolClassId || "");
       payload.append("schoolSection", editFormData.schoolSection || "");
       if (editFormData.classId) {
@@ -600,8 +607,12 @@ export default function Students() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="name">{tr("students", "fullName")}</Label>
-                    <Input dir="auto" id="name" placeholder="Muhammad Ali" value={formData.fullName} onChange={(e) => setFormData({ ...formData, fullName: e.target.value })} />
+                    <Label htmlFor="name">{tr("students", "fullName")} (English)</Label>
+                    <Input dir="ltr" id="name" placeholder="Muhammad Ali" value={formData.fullName} onChange={(e) => setFormData({ ...formData, fullName: e.target.value })} />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="nameUrdu">{tr("students", "fullName")} (Urdu)</Label>
+                    <Input dir="rtl" id="nameUrdu" placeholder="محمد علی" value={formData.nameUrdu} onChange={(e) => setFormData({ ...formData, nameUrdu: e.target.value })} />
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="dob">{tr("students", "dateOfBirth")}</Label>
@@ -643,8 +654,12 @@ export default function Students() {
                 <h3 className="text-sm font-semibold border-b pb-2">{tr("students", "parentInfo")}</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="father">{tr("students", "fatherName")}</Label>
-                    <Input dir="auto" id="father" placeholder="Ahmed Ali" value={formData.fatherName} onChange={(e) => setFormData({ ...formData, fatherName: e.target.value })} />
+                    <Label htmlFor="father">{tr("students", "fatherName")} (English)</Label>
+                    <Input dir="ltr" id="father" placeholder="Ahmed Ali" value={formData.fatherName} onChange={(e) => setFormData({ ...formData, fatherName: e.target.value })} />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="fatherNameUrdu">{tr("students", "fatherName")} (Urdu)</Label>
+                    <Input dir="rtl" id="fatherNameUrdu" placeholder="احمد علی" value={formData.fatherNameUrdu} onChange={(e) => setFormData({ ...formData, fatherNameUrdu: e.target.value })} />
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="motherName">{tr("students", "motherName")}</Label>
@@ -783,8 +798,12 @@ export default function Students() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="edit-name">{tr("students", "fullName")}</Label>
-                    <Input dir="auto" id="edit-name" value={editFormData.name} onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })} />
+                    <Label htmlFor="edit-name">{tr("students", "fullName")} (English)</Label>
+                    <Input dir="ltr" id="edit-name" value={editFormData.name} onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })} />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="edit-nameUrdu">{tr("students", "fullName")} (Urdu)</Label>
+                    <Input dir="rtl" id="edit-nameUrdu" value={editFormData.nameUrdu} onChange={(e) => setEditFormData({ ...editFormData, nameUrdu: e.target.value })} />
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="edit-dob">{tr("students", "dateOfBirth")}</Label>
@@ -826,8 +845,12 @@ export default function Students() {
                 <h3 className="text-sm font-semibold border-b pb-2">{tr("students", "parentInfo")}</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="edit-father">{tr("students", "fatherName")}</Label>
-                    <Input dir="auto" id="edit-father" value={editFormData.fatherName} onChange={(e) => setEditFormData({ ...editFormData, fatherName: e.target.value })} />
+                    <Label htmlFor="edit-father">{tr("students", "fatherName")} (English)</Label>
+                    <Input dir="ltr" id="edit-father" value={editFormData.fatherName} onChange={(e) => setEditFormData({ ...editFormData, fatherName: e.target.value })} />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="edit-fatherNameUrdu">{tr("students", "fatherName")} (Urdu)</Label>
+                    <Input dir="rtl" id="edit-fatherNameUrdu" value={editFormData.fatherNameUrdu} onChange={(e) => setEditFormData({ ...editFormData, fatherNameUrdu: e.target.value })} />
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="edit-motherName">{tr("students", "motherName")}</Label>
@@ -1061,7 +1084,7 @@ export default function Students() {
                     <TableCell className="font-semibold text-foreground text-sm">
                       {getLocalizedStudentName(student, language)}
                     </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{student.fatherName}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{getLocalizedFatherName(student, language)}</TableCell>
                     <TableCell>
                       <Badge variant="secondary" className="bg-muted text-foreground hover:bg-muted font-medium border-transparent">
                         {student.classId?.fullName || student.studentClass || student.className}

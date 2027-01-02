@@ -73,7 +73,23 @@ export function getLocalizedStudentName(student, language = "ur") {
   if (language === "ur") {
     return student.nameUrdu || englishName;
   }
-  return englishName;
+  return englishName || student.nameUrdu || "";
+}
+
+/**
+ * Returns the correct father's name based on language selection.
+ * Urdu mode prioritizes fatherNameUrdu with fallback to fatherName.
+ * English mode prioritizes fatherName with fallback to fatherNameUrdu.
+ */
+export function getLocalizedFatherName(student, language = "ur") {
+  if (!student) return "";
+
+  const englishFather = student.fatherName || "";
+  const urduFather = student.fatherNameUrdu || "";
+  if (language === "ur") {
+    return urduFather || englishFather;
+  }
+  return englishFather || urduFather;
 }
 /**
  * Formats a number as a percentage, using the correct percent sign per locale.

@@ -182,12 +182,39 @@ class StudentService {
       }
     }
     
+    // Do not overwrite valid existing English/Urdu names with empty strings
+    if (payload.name !== undefined && String(payload.name).trim() === "") {
+      delete payload.name;
+    }
+    if (payload.fatherName !== undefined && String(payload.fatherName).trim() === "") {
+      delete payload.fatherName;
+    }
+    if (payload.nameUrdu !== undefined && String(payload.nameUrdu).trim() === "" && currentStudent.nameUrdu) {
+      delete payload.nameUrdu;
+    }
+    if (payload.fatherNameUrdu !== undefined && String(payload.fatherNameUrdu).trim() === "" && currentStudent.fatherNameUrdu) {
+      delete payload.fatherNameUrdu;
+    }
+
+    // Handle Urdu/English name fields independently while keeping transliteration fallback when Urdu is entered in main field
     if (payload.name && ARABIC_RE.test(payload.name)) {
-      if (!payload.nameUrdu) payload.nameUrdu = payload.name;
+      const urduUnchangedOrEmpty =
+        payload.nameUrdu === undefined ||
+        String(payload.nameUrdu).trim() === "" ||
+        String(payload.nameUrdu).trim() === String(currentStudent.nameUrdu || "").trim();
+      if (urduUnchangedOrEmpty) {
+        payload.nameUrdu = payload.name;
+      }
       payload.name = transliterateUrduToEnglish(payload.name);
     }
     if (payload.fatherName && ARABIC_RE.test(payload.fatherName)) {
-      if (!payload.fatherNameUrdu) payload.fatherNameUrdu = payload.fatherName;
+      const fatherUrduUnchangedOrEmpty =
+        payload.fatherNameUrdu === undefined ||
+        String(payload.fatherNameUrdu).trim() === "" ||
+        String(payload.fatherNameUrdu).trim() === String(currentStudent.fatherNameUrdu || "").trim();
+      if (fatherUrduUnchangedOrEmpty) {
+        payload.fatherNameUrdu = payload.fatherName;
+      }
       payload.fatherName = transliterateUrduToEnglish(payload.fatherName);
     }
     
@@ -284,7 +311,7 @@ class StudentService {
     const skip = (parsedPage - 1) * parsedLimit;
 
     const ALLOWED_PROJECTION_FIELDS = new Set([
-      "name", "nameUrdu", "fatherName", "className", "classId", "schoolClassId",
+      "name", "nameUrdu", "fatherName", "fatherNameUrdu", "className", "classId", "schoolClassId",
       "studentClass", "section", "schoolSection", "rollNumber", "admissionNumber",
       "residential", "status", "admissionDate", "gender", "createdAt",
     ]);
@@ -364,15 +391,18 @@ class StudentService {
       payload.admissionDate = null;
     }
 
+    const currentStudent = await Student.findById(id)
+      .select("rollNumber name nameUrdu fatherName fatherNameUrdu")
+      .lean();
+    if (!currentStudent) {
+      const error = new Error("Student not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
     // Handle manual roll number updates safely with global duplicate prevention
     if (payload.rollNumber !== undefined) {
       const targetRoll = payload.rollNumber === null ? "" : payload.rollNumber.toString().trim();
-      const currentStudent = await Student.findById(id).select("rollNumber").lean();
-      if (!currentStudent) {
-        const error = new Error("Student not found");
-        error.statusCode = 404;
-        throw error;
-      }
       const existingRoll =
         currentStudent.rollNumber !== undefined && currentStudent.rollNumber !== null
           ? currentStudent.rollNumber.toString().trim()
@@ -426,12 +456,39 @@ class StudentService {
     }
 
 
+    // Do not overwrite valid existing English/Urdu names with empty strings
+    if (payload.name !== undefined && String(payload.name).trim() === "") {
+      delete payload.name;
+    }
+    if (payload.fatherName !== undefined && String(payload.fatherName).trim() === "") {
+      delete payload.fatherName;
+    }
+    if (payload.nameUrdu !== undefined && String(payload.nameUrdu).trim() === "" && currentStudent.nameUrdu) {
+      delete payload.nameUrdu;
+    }
+    if (payload.fatherNameUrdu !== undefined && String(payload.fatherNameUrdu).trim() === "" && currentStudent.fatherNameUrdu) {
+      delete payload.fatherNameUrdu;
+    }
+
+    // Handle Urdu/English name fields independently while keeping transliteration fallback when Urdu is entered in main field
     if (payload.name && ARABIC_RE.test(payload.name)) {
-      if (!payload.nameUrdu) payload.nameUrdu = payload.name;
+      const urduUnchangedOrEmpty =
+        payload.nameUrdu === undefined ||
+        String(payload.nameUrdu).trim() === "" ||
+        String(payload.nameUrdu).trim() === String(currentStudent.nameUrdu || "").trim();
+      if (urduUnchangedOrEmpty) {
+        payload.nameUrdu = payload.name;
+      }
       payload.name = transliterateUrduToEnglish(payload.name);
     }
     if (payload.fatherName && ARABIC_RE.test(payload.fatherName)) {
-      if (!payload.fatherNameUrdu) payload.fatherNameUrdu = payload.fatherName;
+      const fatherUrduUnchangedOrEmpty =
+        payload.fatherNameUrdu === undefined ||
+        String(payload.fatherNameUrdu).trim() === "" ||
+        String(payload.fatherNameUrdu).trim() === String(currentStudent.fatherNameUrdu || "").trim();
+      if (fatherUrduUnchangedOrEmpty) {
+        payload.fatherNameUrdu = payload.fatherName;
+      }
       payload.fatherName = transliterateUrduToEnglish(payload.fatherName);
     }
 

@@ -86,7 +86,7 @@ exports.getAttendanceByDate = async (req, res) => {
       .limit(parsedLimit);
 
     if (!shouldSkipPopulate) {
-      attendanceQuery = attendanceQuery.populate('userId', 'name fullName');
+      attendanceQuery = attendanceQuery.populate('userId', 'name nameUrdu fatherName fatherNameUrdu fullName');
     }
 
     const [total, attendance] = await Promise.all([
@@ -306,7 +306,7 @@ exports.getClassAttendance = async (req, res) => {
 
     const total = await Attendance.countDocuments(query);
     const records = await Attendance.find(query)
-      .populate('userId', 'name fullName')
+      .populate('userId', 'name nameUrdu fatherName fatherNameUrdu fullName')
       .skip(skip)
       .limit(parsedLimit)
       .lean();

@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { User, MapPin, Phone, Mail, Calendar, Info, FileText, CheckCircle, Clock } from "lucide-react";
 import { studentApi, attendanceApi, examApi, pdfApi, teacherApi } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
-import { formatLocalizedDate, getLocalizedStudentName } from "@/utils/localizationUtils";
+import { formatLocalizedDate, getLocalizedStudentName, getLocalizedFatherName } from "@/utils/localizationUtils";
 import { StudentDocumentManager } from "@/components/students/StudentDocumentManager";
 import { StudentHostelManager } from "@/components/students/StudentHostelManager";
 import { StudentTimeline } from "@/components/students/StudentTimeline";
@@ -457,8 +457,12 @@ export default function StudentProfile() {
                 <p className="font-medium" dir="rtl">{renderValue(student.nameUrdu)}</p>
               </div>
               <div>
-                <p className="text-sm text-muted-foreground">Father's Name</p>
+                <p className="text-sm text-muted-foreground">Father's Name (English)</p>
                 <p className="font-medium">{renderValue(student.fatherName)}</p>
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Father's Name (Urdu)</p>
+                <p className="font-medium" dir="rtl">{renderValue(student.fatherNameUrdu || getLocalizedFatherName(student, "ur"))}</p>
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Mother's Name</p>
